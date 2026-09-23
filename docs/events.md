@@ -1,0 +1,169 @@
+# Kafka event contract - Step 3
+
+Kafka is the shared event stream for later investigation work. An event describes
+a business action that already occurred. Order still calls Inventory and Payment
+over HTTP; Kafka does not execute or coordinate the order workflow.
+
+## Broker and topic
+
+| Item | Configuration |
+| --- | --- |
+| Local image | apache/kafka:4.2.0, one combined broker/controller in KRaft mode |
+| Host bootstrap address | localhost:9092 (published on loopback only) |
+| Docker network address | kafka:19092 |
+| Controller listener | kafka:29093, internal only |
+| Topic | incident-events |
+| Partitions | 3 |
+| Replication factor | 1 (one local broker) |
+| Producer key | correlationId |
+| Producers | Order, Inventory, Payment |
+| Consumer | Event Observer, default group event-observer-v1 |
+| Retention | 24 hours (Kafka cleanup is periodic) |
+
+Compose's one-shot kafka-init service creates the topic idempotently after broker
+health passes. Auto topic creation is disabled. Application startup does not
+depend on an admin connection to Kafka.
+
+A partition is one ordered log inside a topic. Matching correlation keys go to the
+same partition. Kafka orders records as they arrive there; independent producers
+publish asynchronously, so **arrival order is not a global business-action order**.
+Use event timestamps, entity IDs and correlation IDs to reconstruct the local
+workflow. Clock synchronization would matter across multiple hosts.
+
+A consumer group records its progress (offsets). Restarting the default observer
+resumes its offsets. A new group reads from the earliest retained records.
+
+## JSON envelope, schema version 1
+
+```json
+{
+  "schemaVersion": 1,
+  "eventId": "52b46952-733c-4ea0-80e5-59c660a6d705",
+  "eventType": "OrderCompleted",
+  "timestamp": "2026-09-23T03:00:00Z",
+  "correlationId": "demo-order-001",
+  "serviceName": "order-service",
+  "entityId": "ca2fda7e-59c7-4734-b5fb-a6e3a097bbfb",
+  "data": {
+    "userId": "fa40800a-9a67-4310-9361-8a11db534008",
+    "productId": "SKU-001",
+    "quantity": 2,
+    "amount": 25.00,
+    "status": "COMPLETED",
+    "inventoryStatus": "RESERVED",
+    "paymentId": "b8ac8889-b6bf-45e4-a43a-070b61ca65cd"
+  }
+}
+```
+
+- eventId is a new UUID for each event attempt, useful for recognizing redelivery.
+- timestamp is the UTC business-event creation time, captured before asynchronous dispatch.
+- correlationId is captured from the existing request MDC before leaving its thread.
+  Supplied valid X-Correlation-ID values are preserved. HTTP requests without one
+  retain Step 2's generated UUID behavior. A non-HTTP caller also gets a fallback UUID.
+- serviceName identifies the producer, not the observer.
+- entityId identifies the order, reservation or payment described below.
+- data holds domain fields only. No stack traces, names, email addresses, card
+  details or secrets are placed in events.
+- schemaVersion supports explicit future contract changes; the observer accepts version 1.
+
+## Event types
+
+| Event | Producer | entityId | Important data |
+| --- | --- | --- | --- |
+| OrderCreated | Order | Order UUID | userId, productId, quantity, total amount |
+| OrderCompleted | Order | Order UUID | Request fields, status, inventoryStatus, paymentId |
+| OrderRejected | Order | Order UUID | Request fields, status, inventoryStatus, failureCode |
+| OrderReviewRequired | Order | Order UUID | Uncertain outcome or failed compensation; failureCode |
+| InventoryReserved | Inventory | Reservation UUID | reservationId, productId, quantity, availableQuantity |
+| InventoryReservationFailed | Inventory | Reservation UUID | reservationId, productId, quantity, safe reason code |
+| InventoryReleased | Inventory | Reservation UUID | reservationId, productId, quantity, availableQuantity |
+| PaymentProcessed | Payment | Payment UUID | orderId, userId, amount, status SUCCEEDED |
+| PaymentFailed | Payment | Payment UUID | orderId and status FAILED; interrupted processing uses INTERRUPTED and a reason code |
+
+For order workflows, the reservation UUID equals the order UUID. Payment data
+contains orderId so investigators can connect the payment entity to its order.
+
+Inventory emits reservation failures for unknown products, insufficient stock and
+reservation conflicts. DTO/JSON validation failures do not create domain events.
+Repeated successful reserve/release calls for the same reservation do not emit
+another state-transition event. Payment interruptions do not create a stored
+payment record; their event describes the interrupted attempt.
+
+Expected business sequences:
+
+- Success: OrderCreated -> InventoryReserved -> PaymentProcessed -> OrderCompleted.
+- Payment rejection: OrderCreated -> InventoryReserved -> PaymentFailed ->
+  InventoryReleased -> OrderRejected.
+- Inventory rejection: OrderCreated -> InventoryReservationFailed -> OrderRejected.
+- Uncertain payment outcome: OrderReviewRequired, not a fabricated OrderRejected.
+  A delayed payment may subsequently emit PaymentProcessed after the caller times out.
+
+## Publication and outage behavior
+
+Each producer has a small local EventPublisher reused by its business actions.
+The envelope/publisher code is intentionally duplicated across three independent
+projects; there is no shared build dependency. Keep envelope changes consistent
+with this contract and the observer DTO.
+
+Spring Boot 3.5.16 manages Spring Kafka 3.3.16 and Kafka clients 3.9.2. No
+dependency versions were overridden. Spring's JsonSerializer writes JSON without
+Java type headers. The observer's JsonDeserializer targets its own envelope class
+and ignores producer Java class headers. No manual JSON string parsing is used
+by the Java producers or consumer.
+
+HTTP threads enqueue events to a single-worker executor with capacity 100.
+Queue saturation logs EVENT_PUBLISH_FAILED; work is not run on the caller thread.
+The worker calls KafkaTemplate with bounded metadata/buffer waits (1000 ms),
+request timeout (1000 ms) and delivery timeout (5000 ms).
+Kafka client idempotence and acks=all are enabled. Built-in retries remain within
+that delivery deadline; there is no application retry/reconciliation framework.
+
+EVENT_PUBLISHED means Kafka acknowledged that event, including partition/offset.
+EVENT_PUBLISH_FAILED records eventId, eventType, entityId and original correlationId,
+even when its callback runs after the HTTP request finishes.
+EVENT_PUBLISH_DISABLED is explicit when EVENTS_ENABLED=false.
+HTTP success describes the business operation, not guaranteed event delivery.
+
+This is **best-effort publication**, not a durable outbox or atomic database/Kafka
+transaction. Events can be lost on process exit, queue overflow or exhausted send
+deadlines; no replay of failed attempts is implemented. Idempotence does not make
+business operations exactly-once. In-memory business state still resets on restart.
+
+## Consumption
+
+Event Observer uses a real @KafkaListener and logs EVENT_RECEIVED after
+deserialization and envelope/key validation. Logs include eventId, eventType,
+eventTimestamp, sourceService, entityId, correlationId, data, topic, partition
+and offset. No incident detection, inference or aggregation is performed.
+
+Automatic offset commits are disabled; record acknowledgments commit after
+listener processing. Redelivery is possible. The observer does not deduplicate.
+
+Malformed JSON and invalid envelopes are logged as EVENT_REJECTED and skipped
+without repeated application retries. There is no dead-letter topic in this step.
+The log records topic/partition/offset to locate the rejected record. A malformed
+record may have no trustworthy correlation ID. Broker disconnect/reconnect
+messages come from the Kafka client. /actuator/health reports process liveness,
+not proof of broker connectivity.
+
+## Configuration
+
+| Variable | Applies to | Default |
+| --- | --- | --- |
+| KAFKA_BOOTSTRAP_SERVERS | Three producers and observer | localhost:9092 |
+| KAFKA_EVENT_TOPIC | Three producers and observer | incident-events |
+| EVENTS_ENABLED | Three producers | true |
+| KAFKA_CONSUMER_GROUP | Observer | event-observer-v1 |
+| SERVER_PORT | Observer | 8086 |
+
+Existing Step 2 variables remain unchanged. Changing a topic name requires creating
+that topic yourself with suitable partitions/replication; Compose initializes only
+incident-events. Changes take effect on restart. All settings are available through
+Spring properties too.
+
+## Official references
+
+- [Apache Kafka Docker guide](https://kafka.apache.org/42/getting-started/docker/)
+- [Spring Kafka 3.3 JSON serialization](https://docs.spring.io/spring-kafka/reference/3.3/kafka/serdes.html)
+- [Spring Kafka asynchronous sends](https://docs.spring.io/spring-kafka/reference/3.3/kafka/sending-messages.html)

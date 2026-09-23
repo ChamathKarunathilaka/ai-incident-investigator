@@ -4,9 +4,15 @@ An internship portfolio project for Software Engineering and AI/ML: build a
 platform that gathers evidence from simulated microservices, detects incidents,
 predicts probable causes with ML, and uses an LLM to write evidence-based reports.
 
-**Current state: Step 1 of 10 — foundation only.** Three independent applications
-run locally. There are no incidents, predictions, reports, database connections,
-Kafka clients, dashboard, monitoring, containers, or CI/CD pipelines yet.
+**Current state: Step 3 of 10 - Kafka event infrastructure.** The existing
+HTTP microservices now publish domain events to a local Kafka broker, and an
+Event Observer consumes and logs them. The Step 1 foundations and Step 2 APIs,
+failure simulation, compensation and correlation behavior remain in place.
+
+See the [simulator guide](simulated-services/README.md) for startup commands and
+[event contract](docs/events.md) for the Kafka schema and delivery limitations.
+PostgreSQL, incident detection, ML, LLMs, dashboard functionality, centralized
+monitoring, broader container deployment and CI/CD remain future work.
 
 ## Goals
 
@@ -23,18 +29,38 @@ Kafka clients, dashboard, monitoring, containers, or CI/CD pipelines yet.
 | Java backend | backend/ | GET /api/health | http://127.0.0.1:8080/api/health |
 | React frontend | frontend/ | Static foundation page rendered by React | http://127.0.0.1:5173 |
 | Python AI service | ai-service/ | GET /health | http://127.0.0.1:8000/health |
-| Simulated services | simulated-services/ | Documentation placeholder only | — |
-| Design notes | docs/ | Architecture decisions | — |
+| Simulated services | simulated-services/ | Four HTTP services, order workflow and fault simulation | Ports 8082-8085 |
+| Event Observer | simulated-services/event-observer/ | Kafka consumer and health | http://127.0.0.1:8086/actuator/health |
+| Kafka | simulated-services/docker-compose.yml | Local event broker, KRaft | localhost:9092 |
+| Design notes | docs/ | Architecture and event contract | — |
 
-Both health endpoints return HTTP 200 and JSON:
+The foundation backend and AI-service health endpoints return HTTP 200 and JSON:
 `{"status":"UP","service":"backend"}` or
 `{"status":"UP","service":"ai-service"}`.
 They confirm process liveness only. The frontend does not check other services.
 
-## Planned architecture
 
-Every arrow below is **planned**, not implemented in Step 1. The incident and
-investigation modules belong to one Spring Boot application.
+## Implemented Step 3 architecture
+
+```mermaid
+flowchart TD
+    Client --> Order["Order :8083"]
+    Client --> User["User :8082"]
+    Order -->|HTTP reserve / release| Inventory["Inventory :8085"]
+    Order -->|HTTP payment| Payment["Payment :8084"]
+    Order -->|JSON events| Kafka["Kafka :9092 / incident-events"]
+    Inventory -->|JSON events| Kafka
+    Payment -->|JSON events| Kafka
+    Kafka --> Observer["Event Observer :8086"]
+```
+
+Kafka is an event stream alongside synchronous HTTP calls. Event Observer only
+validates and logs events; it is not the future incident detector.
+
+## Planned investigation architecture
+
+The simulator-to-Kafka link below is implemented; the other links are planned.
+The incident and investigation modules will belong to one Spring Boot application.
 
 ```mermaid
 flowchart TD
@@ -50,7 +76,7 @@ flowchart TD
     Investigation -->|HTTP / JSON| AI["Python FastAPI service"]
     AI --> ML["ML anomaly / root-cause prediction"]
     AI --> LLM["LLM evidence-based investigation"]
-    Sim["Simulated User / Order / Payment / Inventory"] -->|Events| Kafka["Apache Kafka"]
+    Sim["Order / Payment / Inventory"] -->|Events| Kafka["Apache Kafka"]
     Kafka --> Events
     Obs["Observability (planned)"] -.-> Backend
     Obs -.-> Sim
@@ -58,7 +84,8 @@ flowchart TD
 ```
 
 The browser will call Java; Java will orchestrate investigations and call Python.
-Simulators will publish events to Kafka, which the backend will consume.
+Three simulators already publish events to Kafka. The investigation backend will
+consume the stream in a later step; currently only Event Observer consumes it.
 PostgreSQL will hold incidents, evidence, and reports owned by the backend.
 Contracts and failure handling will be designed in the relevant development step.
 See [architecture decisions](docs/architecture.md).
@@ -66,22 +93,24 @@ See [architecture decisions](docs/architecture.md).
 ## Technology stack
 
 **Now:** Java 21, Spring Boot 3.5.x, Maven, React, TypeScript, Vite,
-Python 3.12+, FastAPI, and Uvicorn.
+Python 3.12+, FastAPI, Uvicorn, simulator Actuator health endpoints, JUnit tests,
+Spring Kafka and a Docker Compose Kafka broker.
 
-**Later:** PostgreSQL, Apache Kafka, ML tooling, an LLM integration,
-Docker, GitHub Actions, observability tooling, and automated test suites.
+**Later:** PostgreSQL, ML tooling, an LLM integration, broader Docker deployment,
+GitHub Actions, centralized observability tooling, and system-level test suites.
 Specific ML models, LLM providers, and monitoring tools are intentionally undecided.
 
 ## Ten-step development roadmap
 
-Only Step 1 is implemented. Later steps are a plan, not a claim of existing functionality.
+Steps 1-3 are implemented. The requested sequence places simulators in Step 2
+and Kafka in Step 3; persistence and the remaining roadmap are provisional.
 
 | Step | Scope | Status |
 | --- | --- | --- |
 | 1 | Monorepo, architecture, runnable applications, health endpoints | Implemented |
-| 2 | Incident/evidence domain, PostgreSQL persistence, initial APIs and tests | Planned |
-| 3 | Simulated microservices, event contracts, reproducible fault scenarios | Planned |
-| 4 | Kafka producers/consumers and event ingestion | Planned |
+| 2 | Simulated microservices, HTTP order workflow, controlled failures, logs and tests | Implemented |
+| 3 | Kafka event infrastructure, domain publishers, Event Observer and verification | Implemented |
+| 4 | Incident/evidence domain, PostgreSQL persistence, initial APIs and tests | Planned |
 | 5 | Rule-based incident detection, evidence correlation, investigation lifecycle | Planned |
 | 6 | Dataset preparation, ML training/evaluation and prediction API | Planned |
 | 7 | LLM investigation grounded in evidence, report validation | Planned |
@@ -99,9 +128,11 @@ consolidates system-level checks. Step 1 uses manual startup/HTTP/build smoke ch
 - Node.js 22.12+ (Node 24 LTS recommended) and npm.
 - Python 3.12+ with pip and venv.
 - Git and a web browser.
-- Internet access for the initial Maven, npm, and pip dependency downloads.
+- Internet access for dependency and Docker image downloads.
+- For Step 3: Docker Desktop in Linux-container mode (WSL 2 backend on Windows),
+  or Docker Engine with the Compose plugin on Linux.
 
-No PostgreSQL, Kafka, Docker, LLM key, or cloud account is needed for Step 1.
+No PostgreSQL, Kafka, Docker, LLM key, or cloud account is needed for Steps 1-2.
 Runtime compatibility references:
 [Spring Boot 3.5](https://docs.spring.io/spring-boot/3.5/system-requirements.html),
 [Vite](https://vite.dev/guide/), and
@@ -165,8 +196,8 @@ cd ../ai-service
 .\.venv\Scripts\python.exe -m pip check
 ```
 
-Maven packaging currently checks compilation and packaging; there are no automated
-Java tests yet. The frontend build checks TypeScript and bundles the application.
+The foundation backend currently has no automated Java tests; the four simulators
+have their own test suites. The frontend build checks TypeScript and bundles the application.
 
 ## Configuration and repository hygiene
 
