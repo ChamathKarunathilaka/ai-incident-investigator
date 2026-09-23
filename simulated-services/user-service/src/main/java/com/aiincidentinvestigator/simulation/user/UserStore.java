@@ -15,9 +15,14 @@ public class UserStore {
     private static final Logger log = LoggerFactory.getLogger(UserStore.class);
     private final ConcurrentHashMap<UUID, UserController.User> users = new ConcurrentHashMap<>();
 
+    private final UserMetrics metrics;
+
+    public UserStore(UserMetrics metrics) { this.metrics = metrics; }
+
     public UserController.User create(UserController.CreateUser request) {
         var user = new UserController.User(UUID.randomUUID(), request.name().strip(), request.email().strip());
         users.put(user.id(), user);
+        metrics.created();
         log.atInfo().addKeyValue("operation", "CREATE_USER").addKeyValue("userId", user.id())
                 .log("User created");
         return user;

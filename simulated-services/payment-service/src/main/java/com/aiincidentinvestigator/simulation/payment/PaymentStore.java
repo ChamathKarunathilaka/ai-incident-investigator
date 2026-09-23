@@ -18,12 +18,30 @@ public class PaymentStore {
 
     private final EventPublisher events;
 
-    public PaymentStore(SimulationPolicy simulation, EventPublisher events) {
+    private final PaymentMetrics metrics;
+
+    public PaymentStore(SimulationPolicy simulation, EventPublisher events, PaymentMetrics metrics) {
+        this.metrics = metrics;
         this.simulation = simulation;
         this.events = events;
     }
 
     public PaymentController.Payment process(PaymentController.CreatePayment request) {
+        var sample = metrics.started();
+        String outcome = "error";
+        try {
+            var payment = processPayment(request);
+            outcome = payment.status().toLowerCase(java.util.Locale.ROOT);
+            return payment;
+        } catch (ApiException exception) {
+            if (exception.code().equals("PAYMENT_INTERRUPTED")) outcome = "interrupted";
+            throw exception;
+        } finally {
+            metrics.finished(sample, outcome);
+        }
+    }
+
+    private PaymentController.Payment processPayment(PaymentController.CreatePayment request) {
         long start = System.nanoTime();
         UUID id = UUID.randomUUID();
         log.atInfo().addKeyValue("operation", "PROCESS_PAYMENT").addKeyValue("paymentId", id)

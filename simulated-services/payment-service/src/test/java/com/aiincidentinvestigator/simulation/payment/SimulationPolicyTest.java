@@ -30,7 +30,7 @@ class SimulationPolicyTest {
     void configuredDelayIsAppliedWithoutRealSleeping() {
         var slept = new AtomicLong(-1);
         var policy = new SimulationPolicy(new SimulationProperties(2000, BigDecimal.ZERO, false), slept::set);
-        var store = new PaymentStore(policy, org.mockito.Mockito.mock(com.aiincidentinvestigator.simulation.payment.events.EventPublisher.class));
+        var store = new PaymentStore(policy, org.mockito.Mockito.mock(com.aiincidentinvestigator.simulation.payment.events.EventPublisher.class), new PaymentMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
         assertThat(store.process(new PaymentController.CreatePayment(UUID.randomUUID(), UUID.randomUUID(),
                 new BigDecimal("10"))).status()).isEqualTo("SUCCEEDED");
         assertThat(slept.get()).isEqualTo(2000);

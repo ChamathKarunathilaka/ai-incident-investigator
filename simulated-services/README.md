@@ -1,4 +1,4 @@
-# Simulated microservices - Steps 2 and 3
+# Simulated microservices - Steps 2 through 4
 
 Four independent Java 21 / Spring Boot 3.5.16 / Maven applications simulate a
 small commerce workflow. State is in memory and disappears when each service
@@ -6,8 +6,8 @@ restarts. No shared Java library or shared parent POM is introduced.
 
 The investigation backend, frontend and Python service remain unchanged.
 Step 3 adds a local Docker Compose Kafka broker and an independent Event Observer.
-Persistence, incident detection, centralized monitoring, ML, LLMs, broader Docker
-deployment and CI/CD remain future work.
+Step 4 adds metrics and optional Prometheus. Persistence, incident detection,
+ML, LLMs, broader deployment and CI/CD remain future work.
 
 ## Architecture
 
@@ -66,7 +66,7 @@ To run tests only, replace `package` with `test`.
 ## Services and endpoints
 
 All four simulators and Event Observer expose **GET /actuator/health**, returning HTTP 200 with
-`{"status":"UP"}`. Only the health actuator endpoint is exposed; this is local
+`{"status":"UP"}`. The four simulators also expose /actuator/prometheus; Event Observer exposes only health. Health is local
 liveness, not downstream readiness.
 
 | Service | Default port | Endpoints |
@@ -235,7 +235,7 @@ including validation failures. Order propagates it to reserve, payment and relea
 
 Spring Boot emits JSON console logs using its built-in Logstash format; no
 Logstash server is installed. Application records contain @timestamp, level,
-service, correlationId, operation and message, plus entity IDs/status/durationMs
+service (plus serviceName on the four simulators), correlationId, operation and message, plus entity IDs/status/durationMs
 where relevant. Startup/framework records are not request-scoped and may omit
 correlation/operation. Unexpected errors and downstream failures include exception
 details in server logs; client responses are sanitized. Request bodies, user
@@ -309,7 +309,7 @@ docker compose logs kafka-init
 Expected: kafka is healthy; kafka-init exits successfully (exit code 0).
 The initializer creates incident-events with 3 partitions and replication factor 1.
 The pinned official apache/kafka:4.2.0 image uses KRaft; ZooKeeper is not used.
-Only Kafka is containerized. Java services continue to run locally.
+Kafka and optional Prometheus are containerized. Java services continue to run locally.
 
 Host clients connect to localhost:9092; Docker-internal tools connect to
 kafka:19092. The controller port 29093 is internal. Only 9092 is published,
@@ -385,3 +385,25 @@ Use `--base-port 9082` if ports 8082-8086 are occupied (Kafka stays on 9092).
 
 The existing Step 2 script remains available and can run with Kafka stopped.
 Its existing HTTP checks still apply. See [Step 3 results](../docs/step-3-verification.md).
+
+## Step 4: monitoring and data collection
+
+The four simulators expose Prometheus-format metrics at /actuator/prometheus:
+HTTP counts/status/latency, JVM/process metrics, and bounded business
+counters/timers. IDs remain in logs/events rather than metric labels.
+Monitoring does not change the HTTP or Kafka workflow.
+
+Follow [the monitoring guide](../docs/monitoring.md) for all startup commands,
+host-to-container networking, metric semantics, PromQL examples and shutdown.
+Use the monitoring Compose profile and bind simulator JVMs to 0.0.0.0 for Docker
+scrapes. Prometheus is optional and is available at http://127.0.0.1:9090.
+
+After building all five JVM projects and starting Kafka/Prometheus, with no
+manually running services:
+
+```powershell
+python simulated-services/scripts/verify_step4.py
+```
+
+See [Step 4 results](../docs/step-4-verification.md). Stop monitoring infrastructure
+with docker compose --profile monitoring down in this directory.

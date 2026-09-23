@@ -23,7 +23,10 @@ public class DownstreamGateway {
     public record PaymentRequest(UUID orderId, UUID userId, BigDecimal amount) {}
     public record Payment(UUID id, UUID orderId, UUID userId, BigDecimal amount, String status) {}
 
-    public DownstreamGateway(RestClient client, DownstreamProperties properties) {
+    private final OrderMetrics metrics;
+
+    public DownstreamGateway(RestClient client, DownstreamProperties properties, OrderMetrics metrics) {
+        this.metrics = metrics;
         this.client = client;
         this.properties = properties;
     }
@@ -88,6 +91,7 @@ public class DownstreamGateway {
                     .addKeyValue("downstreamStatus", status).addKeyValue("errorCode", kind)
                     .addKeyValue("durationMs", (System.nanoTime() - start) / 1_000_000)
                     .setCause(exception).log("Downstream call failed");
+            metrics.downstreamFailed(operation, kind);
             throw new DownstreamFailure(kind, status, exception);
         }
     }

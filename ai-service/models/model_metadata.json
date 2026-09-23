@@ -1,0 +1,157 @@
+{
+  "model_version": "rf-baseline-1.0.0",
+  "algorithm": "RandomForestClassifier",
+  "hyperparameters": {
+    "n_estimators": 200,
+    "max_depth": 8,
+    "class_weight": "balanced",
+    "random_state": 42
+  },
+  "feature_columns": [
+    "incident_type",
+    "affected_service",
+    "downstream_service",
+    "user_available",
+    "order_available",
+    "payment_available",
+    "inventory_available",
+    "user_request_count",
+    "user_error_rate",
+    "user_latency_ms",
+    "order_request_count",
+    "order_error_rate",
+    "order_latency_ms",
+    "payment_request_count",
+    "payment_error_rate",
+    "payment_latency_ms",
+    "inventory_request_count",
+    "inventory_error_rate",
+    "inventory_latency_ms",
+    "payment_failure_event_count",
+    "inventory_failure_event_count",
+    "order_failure_event_count",
+    "downstream_payment_failure_count",
+    "downstream_inventory_failure_count"
+  ],
+  "categorical_columns": [
+    "incident_type",
+    "affected_service",
+    "downstream_service"
+  ],
+  "numeric_columns": [
+    "user_available",
+    "order_available",
+    "payment_available",
+    "inventory_available",
+    "user_request_count",
+    "user_error_rate",
+    "user_latency_ms",
+    "order_request_count",
+    "order_error_rate",
+    "order_latency_ms",
+    "payment_request_count",
+    "payment_error_rate",
+    "payment_latency_ms",
+    "inventory_request_count",
+    "inventory_error_rate",
+    "inventory_latency_ms",
+    "payment_failure_event_count",
+    "inventory_failure_event_count",
+    "order_failure_event_count",
+    "downstream_payment_failure_count",
+    "downstream_inventory_failure_count"
+  ],
+  "classes": [
+    "inventory-service",
+    "order-service",
+    "payment-service",
+    "user-service"
+  ],
+  "dataset_path": "ai-service\\data\\root_cause_dataset.csv",
+  "dataset_size": 96,
+  "class_counts": {
+    "payment-service": 48,
+    "inventory-service": 24,
+    "order-service": 12,
+    "user-service": 12
+  },
+  "train_size": 72,
+  "test_size": 24,
+  "stratified_split": true,
+  "test_size_fraction": 0.25,
+  "held_out_evaluation": {
+    "accuracy": 1.0,
+    "macro_avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 24.0
+    },
+    "weighted_avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 24.0
+    },
+    "per_class": {
+      "inventory-service": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 6.0
+      },
+      "order-service": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 3.0
+      },
+      "payment-service": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 12.0
+      },
+      "user-service": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 3.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        6,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        12,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        3
+      ]
+    ],
+    "confusion_matrix_labels": [
+      "inventory-service",
+      "order-service",
+      "payment-service",
+      "user-service"
+    ]
+  },
+  "trained_at": "2026-09-23T09:51:24.069975+00:00",
+  "note": "held_out_evaluation is measured on the train/test split above; the saved artifact is then refit on 100% of the dataset with the same pipeline/hyperparameters/seed for deployment, per standard practice for small baseline datasets (see docs/ml-root-cause.md)."
+}

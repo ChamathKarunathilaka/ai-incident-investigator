@@ -20,6 +20,12 @@ public class CorrelationFilter extends OncePerRequestFilter {
     public static final String HEADER = "X-Correlation-ID";
     private static final Logger log = LoggerFactory.getLogger(CorrelationFilter.class);
 
+    private final com.aiincidentinvestigator.simulation.user.UserMetrics metrics;
+
+    public CorrelationFilter(com.aiincidentinvestigator.simulation.user.UserMetrics metrics) {
+        this.metrics = metrics;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
@@ -33,6 +39,10 @@ public class CorrelationFilter extends OncePerRequestFilter {
         try {
             chain.doFilter(request, response);
         } finally {
+            String path = request.getRequestURI();
+            if (path.equals("/api/users") || path.startsWith("/api/users/")) {
+                metrics.requested(request.getMethod());
+            }
             log.atInfo().addKeyValue("operation", "HTTP_REQUEST")
                     .addKeyValue("method", request.getMethod())
                     .addKeyValue("path", request.getRequestURI())

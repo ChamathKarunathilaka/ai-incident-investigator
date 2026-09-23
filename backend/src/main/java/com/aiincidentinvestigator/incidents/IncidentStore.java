@@ -1,0 +1,15 @@
+package com.aiincidentinvestigator.incidents;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface IncidentStore {
+    List<Incident> list();
+    Optional<Incident> find(UUID id);
+    Optional<Incident> active(Incident.Key key);
+    Incident create(Incident.Key key, Incident incident);
+    void update(Incident incident);
+    Incident resolve(UUID id, Instant now);
+}

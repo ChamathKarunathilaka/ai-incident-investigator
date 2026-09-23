@@ -19,12 +19,27 @@ public class OrderWorkflow {
 
     private final EventPublisher events;
 
-    public OrderWorkflow(DownstreamGateway gateway, EventPublisher events) {
+    private final OrderMetrics metrics;
+
+    public OrderWorkflow(DownstreamGateway gateway, EventPublisher events, OrderMetrics metrics) {
+        this.metrics = metrics;
         this.gateway = gateway;
         this.events = events;
     }
 
     public OrderController.Outcome create(OrderController.CreateOrder request) {
+        var sample = metrics.started();
+        String outcome = "error";
+        try {
+            var result = createOrder(request);
+            outcome = result.order().status().toLowerCase(java.util.Locale.ROOT);
+            return result;
+        } finally {
+            metrics.finished(sample, outcome);
+        }
+    }
+
+    private OrderController.Outcome createOrder(OrderController.CreateOrder request) {
         UUID id = UUID.randomUUID();
         long start = System.nanoTime();
         log.atInfo().addKeyValue("operation", "CREATE_ORDER").addKeyValue("orderId", id)

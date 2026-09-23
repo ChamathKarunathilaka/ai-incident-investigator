@@ -29,7 +29,10 @@ All data resets on restart.
 - src/test/java/: deterministic automated tests.
 
 Every response carries X-Correlation-ID. JSON console logs include the same ID;
-no log collector or monitoring backend is installed.
+no centralized log collector is installed. Step 4 adds optional Prometheus.
 
 See the [simulator guide](../README.md) for complete request bodies, configuration
 variables, status codes, fault recipes, architecture and end-to-end examples.
+
+GET /actuator/prometheus exposes HTTP/JVM and service-specific metrics.
+See [monitoring setup](../../docs/monitoring.md) for metric semantics and Docker scraping.

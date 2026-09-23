@@ -51,7 +51,7 @@ class UserApiTest {
     }
 
     @Test
-    void replacesUnsafeCorrelationAndExposesOnlyHealth() throws Exception {
+    void replacesUnsafeCorrelationAndKeepsMetricsInspectionPrivate() throws Exception {
         mvc.perform(get("/actuator/health").header("X-Correlation-ID", "unsafe id"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"))
                 .andExpect(header().string("X-Correlation-ID", org.hamcrest.Matchers.not("unsafe id")));

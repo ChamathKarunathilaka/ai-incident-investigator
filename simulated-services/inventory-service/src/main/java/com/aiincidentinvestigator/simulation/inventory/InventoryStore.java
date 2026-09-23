@@ -20,7 +20,10 @@ public class InventoryStore {
 
     private final EventPublisher events;
 
-    public InventoryStore(InventoryProperties properties, EventPublisher events) {
+    private final InventoryMetrics metrics;
+
+    public InventoryStore(InventoryProperties properties, EventPublisher events, InventoryMetrics metrics) {
+        this.metrics = metrics;
         this.events = events;
         stock.put("SKU-001", properties.initialStock());
         stock.put("SKU-002", properties.initialStock());
@@ -36,9 +39,11 @@ public class InventoryStore {
     // The stock check and mutation must be atomic across concurrent HTTP requests.
     public synchronized InventoryController.Reservation reserve(
             String productId, InventoryController.ReserveRequest request) {
+        metrics.attempted();
         try {
             return reserveStock(productId, request);
         } catch (ApiException exception) {
+            metrics.failed(exception.code());
             events.publish("InventoryReservationFailed", request.reservationId().toString(),
                     Map.of("productId", productId, "quantity", request.quantity(),
                             "reservationId", request.reservationId(), "reason", exception.code()));
@@ -56,6 +61,7 @@ public class InventoryStore {
                 throw new ApiException(HttpStatus.CONFLICT, "RESERVATION_CONFLICT",
                         "Reservation ID has already been used");
             }
+            metrics.reused();
             return view(request.reservationId(), existing);
         }
         if (available < request.quantity()) {
@@ -68,6 +74,7 @@ public class InventoryStore {
         var held = new HeldReservation(productId, request.quantity(), false);
         stock.put(productId, available - request.quantity());
         reservations.put(request.reservationId(), held);
+        metrics.reserved();
         events.publish("InventoryReserved", request.reservationId().toString(),
                 Map.of("productId", productId, "quantity", request.quantity(),
                         "reservationId", request.reservationId(), "availableQuantity", stock.get(productId)));
@@ -88,6 +95,7 @@ public class InventoryStore {
             stock.put(productId, stock.get(productId) + held.quantity());
             held = new HeldReservation(productId, held.quantity(), true);
             reservations.put(reservationId, held);
+            metrics.released();
             events.publish("InventoryReleased", reservationId.toString(),
                     Map.of("productId", productId, "quantity", held.quantity(),
                             "reservationId", reservationId, "availableQuantity", stock.get(productId)));

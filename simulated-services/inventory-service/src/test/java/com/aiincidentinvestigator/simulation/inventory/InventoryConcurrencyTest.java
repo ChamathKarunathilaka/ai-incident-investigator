@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.*;
 class InventoryConcurrencyTest {
     @Test
     void concurrentReservationsCannotOversell() throws Exception {
-        var store = new InventoryStore(new InventoryProperties(5), org.mockito.Mockito.mock(com.aiincidentinvestigator.simulation.inventory.events.EventPublisher.class));
+        var store = new InventoryStore(new InventoryProperties(5), org.mockito.Mockito.mock(com.aiincidentinvestigator.simulation.inventory.events.EventPublisher.class), new InventoryMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
         var attempts = new ArrayList<Callable<Boolean>>();
         for (int i = 0; i < 20; i++) {
             attempts.add(() -> {
@@ -34,7 +34,7 @@ class InventoryConcurrencyTest {
 
     @Test
     void reservationCannotBeReusedForDifferentQuantityOrAfterRelease() {
-        var store = new InventoryStore(new InventoryProperties(5), org.mockito.Mockito.mock(com.aiincidentinvestigator.simulation.inventory.events.EventPublisher.class));
+        var store = new InventoryStore(new InventoryProperties(5), org.mockito.Mockito.mock(com.aiincidentinvestigator.simulation.inventory.events.EventPublisher.class), new InventoryMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
         UUID id = UUID.randomUUID();
         store.reserve("SKU-001", new InventoryController.ReserveRequest(id, 1));
         assertThatThrownBy(() -> store.reserve("SKU-001", new InventoryController.ReserveRequest(id, 2)))
