@@ -1,4 +1,4 @@
-# Architecture decisions - Steps 1 through 6
+# Architecture decisions - Steps 1 through 8
 
 ## Existing project boundaries
 
@@ -55,14 +55,15 @@ USER_SERVICE_URL is omitted until it is needed.
 ## Future architecture
 
 Java owns the public incident/evidence API and will own investigation
-orchestration. Python owns ML inference (Step 6) and will own LLM reports
-(Step 7); Java calling Python over HTTP/JSON for either is not implemented
-yet - Step 6's prediction endpoint is currently called directly (by an
-operator, a script, or eventually the investigation module), not
-automatically from `IncidentDetectionEngine`. React will call the Java
-investigation backend. Simulators emit events through Kafka to Event
-Observer and to the backend's incident detector. PostgreSQL, an LLM,
-broader Docker deployment and CI/CD remain unimplemented.
+orchestration. Python owns ML inference (Step 6) and the LLM investigation
+agent (Step 7); Java calling Python over HTTP/JSON for either is not
+implemented yet - both the Step 6 prediction endpoint and the Step 7
+investigation endpoint are currently called directly (by an operator, a
+script, or eventually a future investigation module), not automatically
+from `IncidentDetectionEngine`. React will call the Java investigation
+backend. Simulators emit events through Kafka to Event Observer and to the
+backend's incident detector. PostgreSQL, broader Docker deployment and
+CI/CD remain unimplemented.
 
 The incident and investigation modules will initially be feature packages in one
 backend application, not separate deployables. API/event contracts and integrations
@@ -70,9 +71,9 @@ will be designed in their respective steps.
 
 The current specifications take precedence over the original draft roadmap:
 simulators are Step 2, Kafka is Step 3, monitoring is Step 4, incident
-detection is Step 5, ML root-cause prediction is Step 6, and persistence
-remains deferred. See the root README's revised ten-step plan and
-[simulator guide](../simulated-services/README.md).
+detection is Step 5, ML root-cause prediction is Step 6, the AI investigation
+agent is Step 7, and persistence remains deferred. See the root README's
+revised ten-step plan and [simulator guide](../simulated-services/README.md).
 
 ## Step 3 event infrastructure
 
@@ -221,3 +222,86 @@ detector to a large architectural change; that integration is left as future
 work. `simulated-services/scripts/verify_step6.py` verifies the live
 prediction API end to end and then re-runs `verify_step5.py` (which chains
 Steps 4/3/2) to confirm nothing already working regressed.
+
+## Step 7 AI investigation agent
+
+Step 7 also lives entirely in `ai-service/` (Python, `app/investigation/`)
+and is likewise a separate, independently callable HTTP capability - not
+wired into the backend automatically, for the same reason Step 6 wasn't.
+Given a Step 5 `incident_id`, `POST /api/investigations` gathers evidence
+through a small controlled tool layer (`get_incident`/`get_incident_evidence`
+over HTTP to the backend's existing read-only incident API,
+`get_service_metrics` via the same PromQL `PrometheusTelemetry.java` uses,
+`get_root_cause_prediction` calling the Step 6 classifier in-process, and a
+documented-limited `get_recent_events` scoped to the incident's own
+evidence, since `ai-service` has no live Kafka consumer), builds a prompt
+that clearly separates instructions from evidence, and asks an
+`LLMProvider` for a structured, schema-validated investigation.
+
+`InvestigationService` depends only on the `LLMProvider` abstraction
+(`OpenAIProvider` for a real OpenAI-compatible call over `httpx`,
+`FakeLLMProvider` for deterministic tests, `NullProvider` when no
+`LLM_API_KEY` is configured), never a vendor SDK directly. Every LLM
+response is validated against a strict Pydantic schema before it is
+trusted; anything that fails validation - including a model that was
+tricked by injected instruction-like text inside the evidence into replying
+with free text instead of the schema - falls back to a deterministic,
+evidence-only investigation (`app/investigation/fallback.py`) rather than
+being returned to the caller. This validation step, not prompt wording
+alone, is what actually prevents a successful prompt injection from
+reaching a client as if it were a real finding.
+
+Step 7 does not replace Step 5's detector or Step 6's classifier, does not
+persist to a database (an in-memory store, same trade-off as Step 5's
+`InMemoryIncidentStore`), and does not require a paid LLM key to run - see
+[ai-investigation.md](ai-investigation.md) for the full evidence flow,
+prompt design, failure handling and live verification results.
+
+## Step 8 React incident dashboard
+
+Step 8 is `frontend/` (React 19 + TypeScript + Vite), the first client of
+the Steps 5-7 APIs from a browser. It calls the real backend
+(`/api/incidents`, `/api/incidents/{id}`, `/api/incidents/{id}/evidence`)
+and the real AI service (`/api/ml/root-cause/predict`-family,
+`/api/investigations`) directly - there is no server-side proxy and no mock
+data in the running application.
+
+One small, additive AI-service endpoint was added for this step:
+`GET /api/ml/root-cause/for-incident/{incident_id}` (`app/api/ml_root_cause.py`).
+It reuses Step 7's `EvidenceCollector` (refactored into a shared
+`get_evidence_collector()` singleton, alongside `get_investigation_service()`)
+to gather the same real Prometheus/Kafka-derived features Step 7 uses, then
+returns just the Step 6 prediction - skipping the LLM/prompt layer entirely.
+This lets the dashboard's "Root Cause Analysis" section show an accurate,
+telemetry-backed prediction immediately when an incident is selected,
+without forcing the user to wait for (or pay for) a full AI investigation
+first. It does not replace `POST /api/ml/root-cause/predict` (which still
+takes caller-supplied features) or `POST /api/investigations`.
+
+**CORS** is the only other backend-adjacent change: both the Java backend
+(`backend/src/main/java/.../web/WebConfig.java`, a `WebMvcConfigurer`
+scoped to `/api/**`, GET/POST only) and the AI service
+(`ai-service/app/main.py`, Starlette's `CORSMiddleware`) grant access to an
+explicit origin allowlist (`http://127.0.0.1:5173` /
+`http://localhost:5173` by default, `app.cors.allowed-origins` /
+`CORS_ALLOWED_ORIGINS` to override) - never a wildcard. A request from any
+other origin is rejected outright (Spring returns 403 for a disallowed
+cross-origin request; this is stricter than the minimum bar of "just don't
+grant the CORS header"). Prometheus's own `--web.cors.origin` flag
+(`simulated-services/docker-compose.yml`) was set the same way, solely so
+the dashboard's System Status panel can check it directly - no other
+Prometheus behavior changed.
+
+The frontend's own architecture (API layer, typed models mirroring the real
+backend JSON, hooks, components) is documented in
+[../frontend/README.md](../frontend/README.md), since it is entirely
+self-contained within `frontend/`. No router was added (one list/detail
+page), no state-management library was added (React's built-in state is
+sufficient at this size), and no authentication was added (out of scope for
+this stage, same as every other API in this project).
+
+`simulated-services/scripts/verify_step8.py` starts the full stack
+(simulators, Event Observer, backend, ai-service, and the Vite dev server),
+injects a real controlled incident, and checks the dashboard's exact API
+surface end-to-end including the CORS grant/rejection behavior above, before
+re-running `verify_step7.py` (which chains to Steps 6/5/4/3/2).

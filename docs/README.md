@@ -1,8 +1,7 @@
 # Project documentation
 
 The root README is the source of truth for the architecture and ten-step roadmap.
-[Architecture decisions](architecture.md) explain the foundations, simulator boundaries and the Kafka, Step 4 telemetry, Step 5 incident-detection and Step 6 ML root-cause architecture.
-Add investigation design notes here when that step begins.
+[Architecture decisions](architecture.md) explain the foundations, simulator boundaries and the Kafka, Step 4 telemetry, Step 5 incident-detection, Step 6 ML root-cause, Step 7 AI investigation and Step 8 dashboard architecture.
 
 [Step 2 verification](step-2-verification.md) records the automated and live HTTP checks.
 
@@ -15,3 +14,7 @@ Add investigation design notes here when that step begins.
 [Incident detection guide](incident-detection.md) documents Step 5's detection rules, configuration, deduplication, storage, API and Kafka integration.
 
 [ML root-cause guide](ml-root-cause.md) documents Step 6's feature schema, live dataset generation, training/evaluation, model artifact, prediction API and results.
+
+[AI investigation guide](ai-investigation.md) documents Step 7's agent architecture, evidence/tool layer, LLM provider abstraction, investigation schema, prompt-injection defense, failure handling, API and results.
+
+The [dashboard's own README](../frontend/README.md) documents Step 8's frontend architecture, environment variables and how to run/build/test it; [architecture decisions](architecture.md#step-8-react-incident-dashboard) covers the CORS changes and the new AI-service convenience endpoint it uses.

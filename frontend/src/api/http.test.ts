@@ -1,0 +1,48 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, getJson, postJson } from './http';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('getJson', () => {
+  it('returns parsed JSON on success', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ hello: 'world' }) }) as Response),
+    );
+    await expect(getJson('http://example.test/thing')).resolves.toEqual({ hello: 'world' });
+  });
+
+  it('throws ApiError with the status code on a non-2xx response', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false, status: 404, json: async () => ({ detail: 'not found' }) }) as Response),
+    );
+    await expect(getJson('http://example.test/thing')).rejects.toMatchObject({ status: 404, message: 'not found' });
+  });
+
+  it('throws an ApiError with a null status when the network request fails outright', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('network down');
+      }),
+    );
+    const promise = getJson('http://example.test/thing');
+    await expect(promise).rejects.toBeInstanceOf(ApiError);
+    await expect(promise).rejects.toMatchObject({ status: null });
+  });
+});
+
+describe('postJson', () => {
+  it('sends a JSON body and returns the parsed response', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: '1' }) }) as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    await postJson('http://example.test/thing', { incident_id: 'abc' });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://example.test/thing',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ incident_id: 'abc' }) }),
+    );
+  });
+});

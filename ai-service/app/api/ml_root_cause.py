@@ -12,6 +12,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app.investigation.evidence import EvidenceCollector
+from app.investigation.incident_client import IncidentNotFoundError, IncidentServiceUnavailableError
+from app.investigation.service import get_evidence_collector
 from app.ml.model import ModelNotAvailableError, RootCausePredictor, get_predictor
 from app.ml.schema import DOWNSTREAM_SERVICES, INCIDENT_TYPES, ROOT_CAUSE_CLASSES
 
@@ -105,6 +108,31 @@ def predict(request: PredictRequest, predictor: RootCausePredictor = Depends(get
         )
     except ModelNotAvailableError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
+    return _to_response(result)
+
+
+@router.get("/for-incident/{incident_id}", response_model=PredictResponse)
+def predict_for_incident(
+    incident_id: str, collector: EvidenceCollector = Depends(get_evidence_collector)
+) -> PredictResponse:
+    """Step 8 convenience endpoint: gathers the same real live telemetry
+    Step 7's investigation agent uses (see EvidenceCollector) and returns
+    just the Step 6 prediction, without running an LLM call - lets the
+    dashboard show an accurate, real-evidence-backed root-cause section
+    immediately on selecting an incident, before the user asks for a full
+    AI investigation. Does not replace POST /predict."""
+    try:
+        context = collector.collect(incident_id)
+    except IncidentNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except IncidentServiceUnavailableError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    if context.ml_prediction is None:
+        raise HTTPException(status_code=503, detail="No trained root-cause model is available.")
+    return _to_response(context.ml_prediction)
+
+
+def _to_response(result) -> PredictResponse:
     return PredictResponse(
         model_version=result.model_version,
         prediction=Prediction(root_cause=result.root_cause, confidence=result.confidence),

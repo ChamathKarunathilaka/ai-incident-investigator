@@ -4,24 +4,35 @@ An internship portfolio project for Software Engineering and AI/ML: build a
 platform that gathers evidence from simulated microservices, detects incidents,
 predicts probable causes with ML, and uses an LLM to write evidence-based reports.
 
-**Current state: Step 6 of 10 - ML root-cause prediction.**
+**Current state: Step 8 of 10 - React incident investigation dashboard.**
 The Java backend runs a deterministic, rule-based incident detection engine
 (Step 5): it polls Prometheus and consumes the `incident-events` Kafka topic,
 deduplicates active faults, exposes `/api/incidents`, and publishes
 `IncidentDetected`/`IncidentResolved` back onto Kafka. The Python AI service
-now adds a classical ML baseline (Step 6, scikit-learn `RandomForestClassifier`,
-no LLM) that predicts an incident's likely root-cause service from structured
-telemetry evidence, trained on a labeled dataset captured from the project's
-own controlled failure scenarios. The four simulators still expose HTTP/JVM
-and business metrics through Actuator, and the existing HTTP workflow, Kafka
-events, Event Observer and correlation IDs remain intact.
+adds a classical ML baseline (Step 6, scikit-learn `RandomForestClassifier`)
+that predicts an incident's likely root-cause service, and an LLM-backed
+investigation agent (Step 7) that gathers that incident's evidence plus the
+Step 6 prediction, asks a configured LLM to produce a structured,
+evidence-cited investigation under strict fact/inference separation rules,
+and falls back to a deterministic evidence-only report when no LLM is
+configured or the call/response fails. The React frontend (Step 8) is now a
+real incident investigation dashboard - list/filter/select incidents, see
+their Step 5 evidence, Step 6 root-cause probabilities and a Step 7
+investigation on demand - calling the real backend and AI service APIs, not
+mock data. The four simulators still expose HTTP/JVM and business metrics
+through Actuator, and the existing HTTP workflow, Kafka events, Event
+Observer and correlation IDs remain intact.
 
-See the [ML root-cause guide](docs/ml-root-cause.md) for the feature schema,
-training pipeline, API and results, the [incident detection guide](docs/incident-detection.md)
-for rules, thresholds, deduplication and the API, the [monitoring guide](docs/monitoring.md)
-for commands, metrics and limits, [simulator guide](simulated-services/README.md)
-for APIs, and [event contract](docs/events.md) for delivery semantics.
-PostgreSQL, an LLM investigation agent, dashboard functionality, broader
+See the [dashboard guide](docs/architecture.md#step-8-react-incident-dashboard)
+for the frontend architecture and how to run it, the [AI investigation
+guide](docs/ai-investigation.md) for the agent architecture, evidence/tool
+layer, prompt design, prompt-injection defense and API, the [ML root-cause
+guide](docs/ml-root-cause.md) for the feature schema, training pipeline, API
+and results, the [incident detection guide](docs/incident-detection.md) for
+rules, thresholds, deduplication and the API, the [monitoring
+guide](docs/monitoring.md) for commands, metrics and limits, [simulator
+guide](simulated-services/README.md) for APIs, and [event
+contract](docs/events.md) for delivery semantics. PostgreSQL, broader
 deployment and CI/CD remain future work.
 
 ## Goals
@@ -37,8 +48,8 @@ deployment and CI/CD remain future work.
 | Component | Location | Implemented behavior | Default URL |
 | --- | --- | --- | --- |
 | Java backend | backend/ | GET /api/health, incident detection engine, GET /api/incidents | http://127.0.0.1:8080/api/health |
-| React frontend | frontend/ | Static foundation page rendered by React | http://127.0.0.1:5173 |
-| Python AI service | ai-service/ | GET /health, POST /api/ml/root-cause/predict | http://127.0.0.1:8000/health |
+| React frontend | frontend/ | Incident investigation dashboard: list/filter, evidence, root cause, AI investigation | http://127.0.0.1:5173 |
+| Python AI service | ai-service/ | GET /health, POST /api/ml/root-cause/predict, POST /api/investigations | http://127.0.0.1:8000/health |
 | Simulated services | simulated-services/ | Four HTTP services, order workflow and fault simulation | Ports 8082-8085 |
 | Event Observer | simulated-services/event-observer/ | Kafka consumer and health | http://127.0.0.1:8086/actuator/health |
 | Kafka | simulated-services/docker-compose.yml | Local event broker, KRaft | localhost:9092 |
@@ -51,12 +62,12 @@ The foundation backend and AI-service health endpoints return HTTP 200 and JSON:
 They confirm process liveness only. The frontend does not check other services.
 
 
-## Implemented Step 6 architecture
+## Implemented Step 8 architecture
 
 ```mermaid
 flowchart TD
-    Client --> Order["Order :8083"]
-    Client --> User["User :8082"]
+    Traffic --> Order["Order :8083"]
+    Traffic --> User["User :8082"]
     Order -->|HTTP reserve / release| Inventory["Inventory :8085"]
     Order -->|HTTP payment| Payment["Payment :8084"]
     Order -->|JSON events| Kafka["Kafka :9092 / incident-events"]
@@ -70,27 +81,38 @@ flowchart TD
     Prom -->|scrape metrics| Inventory
     Prom -->|PromQL| Backend
     Backend -->|IncidentDetected / IncidentResolved| Kafka
-    Backend -->|GET /api/incidents| Client
-    Client -->|structured incident/evidence features| AI["AI service :8000"]
-    AI -->|ranked root-cause candidates| Client
+    Dashboard["React dashboard :5173"] -->|GET /api/incidents, /api/incidents/id, /evidence| Backend
+    Dashboard -->|GET /api/ml/root-cause/for-incident/id| AI["AI service :8000"]
+    Dashboard -->|POST /api/investigations| AI
+    AI -->|get_incident / get_incident_evidence| Backend
+    AI -->|get_service_metrics| Prom
+    AI -.->|LLM call, if configured| LLMProvider["LLM provider (OpenAI-compatible)"]
 ```
 
 Kafka is an event stream alongside synchronous HTTP calls. Event Observer only
 validates and logs events. The backend's incident detection engine consumes
 the same topic and Prometheus instance to detect and publish incidents; see
 [incident-detection.md](docs/incident-detection.md). The AI service's
-`POST /api/ml/root-cause/predict` is a separate, independently callable HTTP
-capability - it is not wired into the backend automatically yet (see
-[ml-root-cause.md](docs/ml-root-cause.md) for why).
+`POST /api/ml/root-cause/predict`, `GET /api/ml/root-cause/for-incident/{id}`
+and `POST /api/investigations` are independently callable HTTP capabilities -
+none is wired into the backend automatically (see
+[ml-root-cause.md](docs/ml-root-cause.md) and
+[ai-investigation.md](docs/ai-investigation.md) for why). The React dashboard
+(Step 8) is the first caller of all of them from a browser - the backend and
+AI service each grant it a narrow, explicit CORS allowance (no wildcard; see
+below) rather than opening up generally. The investigation agent reads
+incidents from the backend and telemetry from Prometheus itself; it does not
+require a paid LLM key to run (see the investigation guide's deterministic
+fallback).
 
 ## Planned investigation architecture
 
-The simulator-to-Kafka, incident-detection and ML root-cause prediction links
-below are implemented; the other links are planned. The incident module
-(Step 5) and the future investigation module will belong to one Spring Boot
-application; ML root-cause prediction (Step 6) already exists in the Python
-service as an independently callable endpoint (see above), not yet called
-automatically by Java.
+The simulator-to-Kafka, incident-detection, ML root-cause prediction and AI
+investigation links below are implemented; the remaining links (a persisted
+investigation module inside the Java backend, PostgreSQL, and the dashboard)
+are planned. ML root-cause prediction (Step 6) and the investigation agent
+(Step 7) already exist in the Python service as independently callable
+endpoints (see above), not yet called automatically by Java.
 
 ```mermaid
 flowchart TD
@@ -123,18 +145,19 @@ See [architecture decisions](docs/architecture.md).
 
 ## Technology stack
 
-**Now:** Java 21, Spring Boot 3.5.x, Maven, React, TypeScript, Vite,
-Python 3.12+, FastAPI, Uvicorn, Actuator, Micrometer, Prometheus, JUnit tests,
-pytest, Spring Kafka, a Docker Compose Kafka broker, and scikit-learn
-(`RandomForestClassifier`) with pandas/joblib for the Step 6 ML baseline.
+**Now:** Java 21, Spring Boot 3.5.x, Maven, React 19, TypeScript, Vite,
+Vitest + React Testing Library, Python 3.12+, FastAPI, Uvicorn, Actuator,
+Micrometer, Prometheus, JUnit tests, pytest, Spring Kafka, a Docker Compose
+Kafka broker, scikit-learn (`RandomForestClassifier`) with pandas/joblib for
+the Step 6 ML baseline, and an OpenAI-compatible LLM call over `httpx` (no
+vendor SDK) for the Step 7 investigation agent.
 
-**Later:** PostgreSQL, an LLM integration, broader Docker deployment,
-GitHub Actions, broader observability tooling, and system-level test suites.
-A specific LLM provider is intentionally undecided.
+**Later:** PostgreSQL, broader Docker deployment, GitHub Actions, broader
+observability tooling, and system-level test suites.
 
 ## Ten-step development roadmap
 
-Steps 1-6 are implemented. User-specified steps take precedence over the original
+Steps 1-8 are implemented. User-specified steps take precedence over the original
 draft; persistence and the remaining roadmap are provisional.
 
 | Step | Scope | Status |
@@ -145,8 +168,8 @@ draft; persistence and the remaining roadmap are provisional.
 | 4 | Monitoring and data collection: metrics, structured logs, optional Prometheus | Implemented |
 | 5 | Deterministic incident detection engine, in-memory incident store and API | Implemented |
 | 6 | Live-captured labeled dataset, scikit-learn root-cause classifier and prediction API | Implemented |
-| 7 | LLM investigation grounded in evidence, report validation | Planned |
-| 8 | React incident dashboard and investigation/report workflows | Planned |
+| 7 | LLM investigation agent grounded in evidence, with a deterministic fallback | Implemented |
+| 8 | React incident investigation dashboard, calling the real backend/AI service APIs | Implemented |
 | 9 | Broader Docker deployment and observability | Planned |
 | 10 | Integration/end-to-end tests, GitHub Actions CI/CD and final documentation | Planned |
 
@@ -214,8 +237,12 @@ Invoke-RestMethod http://127.0.0.1:8000/health
 
 Expect status UP and the appropriate service name. Open
 http://127.0.0.1:5173 in a browser and check that it shows
-**AI Incident Investigator** and **Frontend is running**.
-FastAPI also provides generated API docs at http://127.0.0.1:8000/docs.
+**AI Incident Investigator** with a System Status row; with only the backend
+and AI service running (no Kafka/Prometheus/simulators yet), the incident
+list correctly shows "Unable to reach incident backend" until those are also
+started - see [Step 8 verification](#step-8-verification) below for running
+the full stack and seeing real incidents. FastAPI also provides generated
+API docs at http://127.0.0.1:8000/docs.
 
 Build independently:
 
@@ -224,6 +251,7 @@ cd backend
 mvn.cmd package
 cd ../frontend
 npm.cmd run build
+npm.cmd run test
 cd ../ai-service
 .\.venv\Scripts\python.exe -m pip check
 ```
@@ -307,3 +335,74 @@ passed all 38 checks, correctly ranking the true injected root cause #1 in
 symptom was investigated as `ORDER_FAILURE` but the true cause was
 payment-service or inventory-service. The same run then re-verified Step 5
 (43 checks) and Steps 2-4 (125 further checks), all passing.
+
+## Step 7 verification
+
+See [AI investigation guide](docs/ai-investigation.md) for the full agent
+architecture, prompt design, prompt-injection defense and results. Summary
+of the actual run on 2026-09-24: `pytest` in `ai-service/` passed all 88
+tests (27 from Step 6, 61 new for Step 7, including every `OpenAIProvider`
+failure mapping against a mocked HTTP layer and a dedicated
+prompt-injection-defense test). Live verification
+(`python simulated-services/scripts/verify_step7.py`, against the real
+running architecture - all four simulators, Event Observer, the Java
+backend and `ai-service`) passed all 20 checks: a real forced payment
+failure was detected by Step 5, independently confirmed by Step 6
+(`payment-service`, confidence 0.535), then investigated by Step 7 with no
+`LLM_API_KEY` configured - the deterministic fallback correctly identified
+`payment-service` as the leading hypothesis (confidence 0.635), clearly
+labeled itself as non-LLM-generated, and separated observed facts from the
+ML prediction and from missing-evidence notes. Restarting with
+`LLM_PROVIDER=fake` confirmed the LLM response-handling code path
+separately. The same run then re-verified Step 6 (38 checks, 5/5 live
+scenarios), Step 5 (43 checks) and Steps 2-4 (125 further checks) - 234
+`PASS` lines in total, all passing.
+
+## Step 8 verification
+
+See the [dashboard's README](frontend/README.md) for the frontend
+architecture and [architecture decisions](docs/architecture.md#step-8-react-incident-dashboard)
+for the CORS changes and the new AI-service endpoint it uses. Summary of the
+actual run on 2026-09-24: `tsc --noEmit` reports no TypeScript errors,
+`npm run build` succeeds, and `npm run test` (Vitest + React Testing
+Library) passed all 20 tests - rendering the real incident/root-cause/
+investigation JSON shapes through the actual components, covering loading,
+error and empty states, and asserting a fallback investigation is visibly
+labeled "Evidence-based fallback" while an LLM one is labeled
+"LLM-generated investigation" with its provider/model shown. `pytest` in
+`ai-service/` passed all 92 tests (61 from Step 7, plus new tests for the
+Step 8 `GET /api/ml/root-cause/for-incident/{id}` endpoint's 200/404/502/503
+paths). `mvn test` in `backend/` still passes all 23 tests after adding
+`WebConfig`.
+
+Live verification (`python simulated-services/scripts/verify_step8.py`,
+against the real running architecture including the Vite dev server) passed
+all 16 checks: a real forced payment failure was detected by Step 5; the
+backend granted CORS to the Vite dev origin on `GET /api/incidents` and
+returned real recorded evidence; a disallowed origin was rejected outright
+(HTTP 403, not just a missing header); the AI service's
+`for-incident` endpoint returned a real, telemetry-backed prediction with
+CORS granted to the same origin; `POST /api/investigations` returned a real
+structured investigation with CORS granted; the incident's `RESOLVED` status
+was confirmed reachable after recovery; and stopping the backend was
+confirmed to actually make it unreachable (exercising, not just assuming,
+the dashboard's error-state path). The same run then chained and re-passed
+Step 7 (20 checks), Step 6 (38 checks), Step 5 (43 checks) and Steps 2-4
+(125 further checks) - 252 `PASS` lines across the whole chain - and the
+Compose stack was brought down cleanly at the end.
+
+A separate live session (full stack running, a real `PAYMENT_FAILURE`
+incident present) confirmed the exact JSON payloads the running dashboard's
+API layer receives match the fixtures the Vitest suite renders - e.g. the
+live `for-incident` response was
+`{"prediction":{"root_cause":"payment-service","confidence":0.635},...}`
+with `Access-Control-Allow-Origin: http://127.0.0.1:5173` present, and a
+live investigation returned `generated_by:"fallback"` with
+`likely_root_cause.service:"payment-service"`. A pixel-level browser
+screenshot of the running dashboard was attempted (via a one-off Playwright
+install, not a project dependency) but could not be completed in this
+environment: the ~137 MB Chromium binary download timed out repeatedly
+against two different CDN mirrors. This is disclosed as a real gap, not
+papered over - the API-level and component-rendering evidence above stands
+in its place, but no one has visually confirmed pixels on screen for this
+change.

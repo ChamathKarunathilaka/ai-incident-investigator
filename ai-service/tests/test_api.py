@@ -5,10 +5,15 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from app.investigation.evidence import EvidenceCollector
+from app.investigation.service import get_evidence_collector
 from app.main import app
 from app.ml.model import RootCausePredictor, get_predictor
 from app.ml.schema import FEATURE_COLUMNS, ROOT_CAUSE_CLASSES
 from scripts.train_model import build_pipeline
+from tests.investigation_fixtures import StubIncidentClient, StubPrometheusClient, make_trained_predictor
+
+INCIDENT_ID = "11111111-1111-1111-1111-111111111111"
 
 
 @pytest.fixture
@@ -119,3 +124,69 @@ def test_health_endpoint_still_works(client_with_model):
     response = client_with_model.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "UP", "service": "ai-service"}
+
+
+@pytest.fixture
+def client_for_incident(tmp_path):
+    collector = EvidenceCollector(
+        incident_client=StubIncidentClient(), prometheus_client=StubPrometheusClient(),
+        predictor=make_trained_predictor(tmp_path), window_seconds=20,
+    )
+    app.dependency_overrides[get_evidence_collector] = lambda: collector
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client_for_incident_not_found(tmp_path):
+    collector = EvidenceCollector(
+        incident_client=StubIncidentClient(not_found=True), prometheus_client=StubPrometheusClient(),
+        predictor=make_trained_predictor(tmp_path), window_seconds=20,
+    )
+    app.dependency_overrides[get_evidence_collector] = lambda: collector
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client_for_incident_backend_down(tmp_path):
+    collector = EvidenceCollector(
+        incident_client=StubIncidentClient(unavailable=True), prometheus_client=StubPrometheusClient(),
+        predictor=make_trained_predictor(tmp_path), window_seconds=20,
+    )
+    app.dependency_overrides[get_evidence_collector] = lambda: collector
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def test_predict_for_incident_returns_real_evidence_backed_prediction(client_for_incident):
+    response = client_for_incident.get(f"/api/ml/root-cause/for-incident/{INCIDENT_ID}")
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["ranked_candidates"]) == len(ROOT_CAUSE_CLASSES)
+    probabilities = [c["probability"] for c in body["ranked_candidates"]]
+    assert sum(probabilities) == pytest.approx(1.0, abs=1e-3)
+
+
+def test_predict_for_incident_returns_404_for_unknown_incident(client_for_incident_not_found):
+    response = client_for_incident_not_found.get(f"/api/ml/root-cause/for-incident/{INCIDENT_ID}")
+    assert response.status_code == 404
+
+
+def test_predict_for_incident_returns_502_when_backend_unreachable(client_for_incident_backend_down):
+    response = client_for_incident_backend_down.get(f"/api/ml/root-cause/for-incident/{INCIDENT_ID}")
+    assert response.status_code == 502
+
+
+def test_predict_for_incident_returns_503_when_no_model_trained(tmp_path):
+    collector = EvidenceCollector(
+        incident_client=StubIncidentClient(), prometheus_client=StubPrometheusClient(),
+        predictor=RootCausePredictor(model_path=tmp_path / "missing.joblib", metadata_path=tmp_path / "missing.json"),
+        window_seconds=20,
+    )
+    app.dependency_overrides[get_evidence_collector] = lambda: collector
+    try:
+        response = TestClient(app).get(f"/api/ml/root-cause/for-incident/{INCIDENT_ID}")
+        assert response.status_code == 503
+    finally:
+        app.dependency_overrides.clear()

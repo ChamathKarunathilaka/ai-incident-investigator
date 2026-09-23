@@ -3,7 +3,12 @@
 Python 3.12+ / FastAPI / Uvicorn. Step 6 adds a deterministic, classical ML
 baseline (scikit-learn) that predicts an incident's likely root-cause
 service; see [../docs/ml-root-cause.md](../docs/ml-root-cause.md) for the
-full design, feature schema, training pipeline and limitations.
+full design, feature schema, training pipeline and limitations. Step 7 adds
+an LLM-backed investigation agent that gathers an incident's evidence plus
+the Step 6 prediction and produces a structured, evidence-cited
+investigation (with a deterministic non-LLM fallback when no API key is
+configured or the LLM call fails); see
+[../docs/ai-investigation.md](../docs/ai-investigation.md).
 
 ## Run
 
@@ -29,6 +34,16 @@ root-cause probabilities; it returns HTTP 503 until a model has been trained
 (see below). Full request/response examples are in
 [../docs/ml-root-cause.md](../docs/ml-root-cause.md).
 
+POST http://127.0.0.1:8000/api/investigations accepts `{"incident_id": "..."}`,
+fetches that incident from the Java backend (`BACKEND_BASE_URL`, default
+`http://127.0.0.1:8080`), gathers Prometheus telemetry and the Step 6
+prediction, and returns a structured investigation - `generated_by: "llm"`
+when `LLM_API_KEY` is configured and the call succeeds, `generated_by:
+"fallback"` otherwise (no API key is required to run this service). Copy
+`.env.example` to `.env` for local secrets; see
+[../docs/ai-investigation.md](../docs/ai-investigation.md) for the full
+schema and configuration.
+
 ## Train the root-cause model
 
 ```powershell
@@ -44,16 +59,25 @@ root for live end-to-end verification.
 
 ## Structure
 
-app/main.py creates FastAPI and registers the health and ML routers.
-app/api/health.py owns the health endpoint. app/api/ml_root_cause.py owns the
-prediction endpoint and its request/response models. app/ml/schema.py is the
-single source of truth for the feature contract shared by dataset
-generation, training and prediction; app/ml/model.py loads the trained
-artifact and serves predictions. data/ holds the generated training dataset;
-models/ holds the trained artifact and its metadata; scripts/ holds the
-dataset-generation and training CLIs; tests/ holds the pytest suite.
+app/main.py creates FastAPI and registers the health, ML and investigation
+routers. app/api/health.py owns the health endpoint. app/api/ml_root_cause.py
+owns the Step 6 prediction endpoint. app/ml/schema.py is the single source
+of truth for the ML feature contract shared by dataset generation, training
+and prediction; app/ml/model.py loads the trained artifact and serves
+predictions. data/ holds the generated training dataset; models/ holds the
+trained artifact and its metadata; scripts/ holds the dataset-generation and
+training CLIs; tests/ holds the pytest suite.
+
+app/api/investigations.py owns the Step 7 endpoints. app/investigation/
+holds the agent itself: schema.py (incident DTO + investigation schema),
+incident_client.py/telemetry.py/ml_bridge.py (the controlled evidence
+tools), evidence.py (the collector that calls them), prompt.py (prompt
+construction and response parsing), llm.py (the LLMProvider abstraction and
+its OpenAI/fake/null implementations), fallback.py (the deterministic
+non-LLM investigation), service.py (orchestration) and store.py (the
+in-memory investigation store).
+
 requirements.txt pins the resolved runtime environment, including transitive
 dependencies. Check consistency with `python -m pip check` using the venv.
-
-Future LLM/investigation modules (Step 7) will live here when implemented.
-No database connection exists today; the trained model is a file artifact.
+No database connection exists today; the trained model and investigations
+are, respectively, a file artifact and an in-memory store.
