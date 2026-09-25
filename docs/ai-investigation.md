@@ -4,8 +4,8 @@ Step 5 detects an incident. Step 6 ranks which service most likely caused it,
 using a trained classifier. Step 7 adds an agent that takes both of those,
 gathers the surrounding evidence, and produces a structured, evidence-cited
 investigation - written by an LLM when one is configured, or by a
-deterministic evidence-only fallback when it isn't. Step 8 (a dashboard for
-displaying any of this) is not built here.
+deterministic evidence-only fallback when it isn't. The implemented Step 8
+dashboard calls these APIs directly.
 
 ```text
 Step 5  ->  Incident (type, affected service, evidence)
@@ -14,7 +14,7 @@ Step 7  ->  AI investigation agent: gathers evidence, asks an LLM to reason
             about it under strict rules, validates the answer, and falls
             back to a deterministic evidence-only report if anything about
             the LLM call fails (this step)
-Step 8  ->  React dashboard (future)
+Step 8  ->  React dashboard (implemented)
 ```
 
 Step 7 lives entirely in `ai-service/app/investigation/` (Python). It does
@@ -40,7 +40,7 @@ flowchart TD
     Client -->|POST /api/investigations {incident_id}| API["FastAPI: app/api/investigations.py"]
     API --> Service["InvestigationService"]
     Service --> Collector["EvidenceCollector"]
-    Collector -->|get_incident / get_incident_evidence| Backend["Java backend :8080 /api/incidents/{id}"]
+    Collector -->|get_incident / get_incident_evidence| Backend["Java backend :8081 /api/incidents/{id}"]
     Collector -->|get_service_metrics| Prom["Prometheus :9090"]
     Collector -->|get_root_cause_prediction| ML["Step 6 RootCausePredictor (in-process)"]
     Collector -->|get_recent_events| Backend
@@ -72,7 +72,7 @@ data:
 | `get_incident` / `get_incident_evidence` | `incident_client.py` - HTTP GET to the backend's existing `/api/incidents/{id}` | The Step 5 incident record and its evidence array, exactly as the backend produced them |
 | `get_service_metrics` | `telemetry.py` - the same PromQL `PrometheusTelemetry.java` uses | A live snapshot (availability, request count, error rate, latency, downstream-failure counts) per service, **at investigation time** - not necessarily the same window Step 5 used when it first detected the incident |
 | `get_root_cause_prediction` | `ml_bridge.py` - calls the Step 6 `RootCausePredictor` in-process (same FastAPI app, so no `ML_SERVICE_URL` is needed) | Step 6's ranked candidates, confidence and global feature importances, built from the merged Prometheus + incident-evidence features |
-| `get_recent_events` | `evidence.py` | **Limited**: `ai-service` has no Kafka consumer of its own, so this returns only the Kafka events already attached to the incident's own evidence (their `eventId`), not a live topic query. This is a real limitation, documented rather than papered over with an invented capability. |
+| `get_recent_events` | `evidence.py` | **Limited**: `ai-service` has no Kafka consumer of its own, so recorded events come from the selected incident plus correlation-matched backend incidents, deduplicated by `eventId` and bounded by the selected detection window, not a live topic query. This is a real limitation, documented rather than papered over with an invented capability. |
 
 `EvidenceCollector.collect()` never raises for a missing signal - a
 Prometheus outage is recorded as `prometheus_error` (surfaced to the LLM and
@@ -88,7 +88,12 @@ Prometheus snapshot above, and - for the Kafka-derived failure counts
 (`payment_failure_event_count` etc.) that `ai-service` cannot query live -
 the count the incident's own detection evidence already recorded (see
 `backend`'s `DetectionRules.business()`, which puts exactly that count into
-the first `Evidence` entry). The Step 6 model itself is not retrained,
+the first `Evidence` entry). Step 10 also reads the existing incident-list API
+and counts distinct related failure events whose correlation IDs match the
+selected incident and whose timestamps fall within its recorded window. This
+fills related order/inventory/payment counts omitted by the earlier collector;
+it never copies unrelated aggregate counts. The original incident aggregate
+is retained when larger than its truncated event list. The Step 6 model itself is not retrained,
 wrapped, or replaced; `get_root_cause_prediction` calls the same
 `RootCausePredictor.predict()` Step 6's own `/api/ml/root-cause/predict`
 endpoint calls.
@@ -219,7 +224,7 @@ schema-valid body:
 The fallback (`app/investigation/fallback.py`) is fully deterministic and
 needs no network call: it builds `likely_root_cause` from the Step 6
 prediction (or `"unknown"`/confidence `0.0` if no model was available),
-lists the incident's own evidence as `observed`, the ranked candidates as
+lists the incident and correlation-matched evidence as `observed`, the ranked candidates as
 `ml_prediction`, checks one concrete contradiction (does the top-predicted
 service's live telemetry actually look unhealthy?), and always lists this
 project's real, structural missing-evidence items (no live Kafka query
@@ -257,7 +262,7 @@ asserts this directly.
 | `LLM_MODEL` | `gpt-4o-mini` | Passed through as-is to the provider |
 | `LLM_BASE_URL` | `https://api.openai.com/v1` | Any OpenAI-compatible endpoint |
 | `LLM_TIMEOUT_SECONDS` | `20` | |
-| `BACKEND_BASE_URL` | `http://127.0.0.1:8080` | The Java backend's own default port; override if you run it elsewhere (this project has used 8081 locally when 8080 was occupied) |
+| `BACKEND_BASE_URL` | `http://127.0.0.1:8080` | Unset-variable fallback only; set `BACKEND_BASE_URL=http://127.0.0.1:8081` for project runtime |
 | `PROMETHEUS_URL` | `http://127.0.0.1:9090` | |
 | `INVESTIGATION_WINDOW_SECONDS` | `20` | Rolling window for the live Prometheus snapshot |
 | `INVESTIGATION_HTTP_TIMEOUT_SECONDS` | `5` | Timeout for calls to the backend/Prometheus |
@@ -381,7 +386,7 @@ structured investigation, just not LLM-written prose.
   failure mapping are unit-tested against a mocked HTTP layer, which is not
   the same as confirming a real model's behavior end-to-end.
 - **No live Kafka query capability.** `get_recent_events` is limited to
-  events already attached to the incident's own evidence; a genuinely live
+  events already attached to the incident and correlation-matched backend records; a live
   "recent events" tool would need a Kafka consumer client added to
   `ai-service`, which was deliberately not built for this step.
 - **The Prometheus snapshot is taken at investigation time**, not
@@ -405,3 +410,13 @@ structured investigation, just not LLM-written prose.
 - Correlation, not causation, applies just as much here as in Step 6: an
   LLM's `reasoning` field is a language model's synthesis of the supplied
   evidence, not a formal proof.
+
+The Step 10 payment scenario checks the live no-key fallback, ML ranking and separate evidence/hypothesis fields, then tests the fake provider independently. A fake result is not evidence of a successful paid-provider run. See [final verification](step-10-verification.md).
+
+Step 10's related-evidence lookup is best effort. If the list API fails, the
+selected incident still works and the report marks related evidence unavailable.
+Backend evidence retains at most ten event rows per incident, so related counts
+can underrepresent a busy window. They are a correlation-scoped subset, not the
+global Kafka snapshot used during training. Listing in-memory incident history
+also has an unbounded response-size limitation; production work would require
+server-side bounded evidence queries. No new Kafka consumer or model was added.

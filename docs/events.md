@@ -1,6 +1,6 @@
 # Kafka event contract - Step 3
 
-Kafka is the shared event stream for later investigation work. An event describes
+Kafka is the shared event stream for incident detection and investigation evidence. An event describes
 a business action that already occurred. Order still calls Inventory and Payment
 over HTTP; Kafka does not execute or coordinate the order workflow.
 
@@ -167,3 +167,5 @@ Spring properties too.
 - [Apache Kafka Docker guide](https://kafka.apache.org/42/getting-started/docker/)
 - [Spring Kafka 3.3 JSON serialization](https://docs.spring.io/spring-kafka/reference/3.3/kafka/serdes.html)
 - [Spring Kafka asynchronous sends](https://docs.spring.io/spring-kafka/reference/3.3/kafka/sending-messages.html)
+
+Final live checks use a unique request correlation ID and an event ID to avoid accepting an older Kafka record as evidence of a current request. Only Order, Payment and Inventory publish domain events; User Service is not a producer. See [Step 10 verification](step-10-verification.md).

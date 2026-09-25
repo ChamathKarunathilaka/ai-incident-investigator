@@ -60,6 +60,14 @@ def build_fallback_investigation(context: InvestigationContext) -> LLMInvestigat
                 interpretation="Step 6 classifier output; a learned correlation, not a causal proof.",
             ))
 
+    own_event_ids = {item.event_id for item in incident.evidence if item.event_id}
+    for item in context.recent_events:
+        if item.event_id not in own_event_ids:
+            evidence.append(InvestigationEvidenceItem(
+                type=EvidenceType.OBSERVED, signal=item.signal, value=str(item.value),
+                interpretation=f"Correlated backend event {item.event_id}: {item.details}",
+            ))
+
     contradicting: list[str] = []
     if prediction is not None and context.prometheus_metrics:
         top_metrics = context.prometheus_metrics.get(prediction.root_cause)
@@ -78,9 +86,12 @@ def build_fallback_investigation(context: InvestigationContext) -> LLMInvestigat
         missing.append(f"Live Prometheus telemetry was unavailable at investigation time: {context.prometheus_error}")
     if prediction is None:
         missing.append("No trained Step 6 model was available to produce a root-cause prediction.")
+    if context.related_evidence_error:
+        missing.append(context.related_evidence_error)
     missing.append(
         "The investigation agent has no live Kafka consumer; only events already attached "
-        "to this incident's own evidence are available, not a full recent event history."
+        "to this incident and correlation-matched backend incidents are available, "
+        "not a full recent event history. Related event counts can be truncated by evidence retention."
     )
     missing.append("No deployment, configuration-change, or release history is available in this system.")
 

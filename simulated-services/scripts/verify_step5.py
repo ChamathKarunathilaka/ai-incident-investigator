@@ -170,7 +170,12 @@ def main():
         for service in ("event-observer", "user-service", "inventory-service", "payment-service", "order-service"):
             start(service)
         def targets_up():
-            targets = fetch("http://127.0.0.1:9090/api/v1/targets")["data"]["activeTargets"]
+            # Filtered by job: Step 9 added a second, additive scrape job
+            # (simulated-services-docker, for the containerized stack - see
+            # docs/docker-ci-cd.md) to the same prometheus.yml, so
+            # /api/v1/targets now legitimately lists 8 targets total, not 4.
+            all_targets = fetch("http://127.0.0.1:9090/api/v1/targets")["data"]["activeTargets"]
+            targets = [t for t in all_targets if t["labels"].get("job") == "simulated-services"]
             return len(targets) == 4 and all(t["health"] == "up" for t in targets)
         eventually(targets_up, "Prometheus scrapes all four services")
         # Exclude old samples and events retained from earlier runs.

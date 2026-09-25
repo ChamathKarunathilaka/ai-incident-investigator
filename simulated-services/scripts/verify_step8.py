@@ -73,7 +73,10 @@ def fetch(url, data=None, method=None, expected=None, origin=None):
     body = None if data is None else json.dumps(data).encode()
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
-        response = gen.opener.open(req, timeout=10)
+        # ai-service's for-incident endpoint now makes three sequential backend/
+        # Prometheus calls (Step 10 added a related-incidents lookup for evidence
+        # correlation), so it needs the same 15s budget verify_step10.py already uses.
+        response = gen.opener.open(req, timeout=15)
     except urllib.error.HTTPError as error:
         response = error
     with response:
@@ -206,7 +209,7 @@ def start_frontend():
     env["VITE_AI_SERVICE_URL"] = f"http://127.0.0.1:{AI_PORT}"
     npm = "npm.cmd" if sys.platform == "win32" else "npm"
     frontend_process = subprocess.Popen(
-        [npm, "run", "dev"], cwd=FRONTEND, stdout=frontend_log, stderr=subprocess.STDOUT, env=env, shell=False,
+        [npm, "run", "dev", "--", "--port", str(FRONTEND_PORT)], cwd=FRONTEND, stdout=frontend_log, stderr=subprocess.STDOUT, env=env, shell=False,
     )
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline:
@@ -225,9 +228,13 @@ def start_frontend():
 
 
 def main():
+    global FRONTEND_PORT, DEV_ORIGIN
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip-regressions", action="store_true")
+    parser.add_argument("--frontend-port", type=int, default=5173)
     args = parser.parse_args()
+    FRONTEND_PORT = args.frontend_port
+    DEV_ORIGIN = f"http://127.0.0.1:{FRONTEND_PORT}"
 
     for service, port in {**gen.PORTS, "backend": BACKEND_PORT, "ai-service": AI_PORT,
                            "frontend": FRONTEND_PORT}.items():

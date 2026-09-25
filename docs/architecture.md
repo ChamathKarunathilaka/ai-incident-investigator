@@ -1,4 +1,4 @@
-# Architecture decisions - Steps 1 through 8
+# Architecture decisions - Steps 1 through 10
 
 ## Existing project boundaries
 
@@ -6,9 +6,9 @@ The monorepo contains independently built backend, frontend, Python AI-service
 foundation, four commerce simulators, and an Event Observer. There is no shared library, parent
 aggregator, database or root build orchestrator.
 
-The investigation backend still exposes only /api/health. React renders its
-foundation page, and FastAPI exposes /health. These components do not call the
-simulators yet.
+The backend exposes incident and evidence APIs and detects faults from
+Prometheus and Kafka. React calls the backend and Python service directly.
+Python gathers incident evidence and live metrics for ML and AI investigations.
 
 ## Implemented Step 2 topology
 
@@ -60,10 +60,10 @@ agent (Step 7); Java calling Python over HTTP/JSON for either is not
 implemented yet - both the Step 6 prediction endpoint and the Step 7
 investigation endpoint are currently called directly (by an operator, a
 script, or eventually a future investigation module), not automatically
-from `IncidentDetectionEngine`. React will call the Java investigation
-backend. Simulators emit events through Kafka to Event Observer and to the
-backend's incident detector. PostgreSQL, broader Docker deployment and
-CI/CD remain unimplemented.
+from `IncidentDetectionEngine`. React currently calls Java incident APIs and
+Python investigation APIs directly. Order, Payment and Inventory emit Kafka
+events consumed by Event Observer and the incident detector. PostgreSQL and
+Java-mediated investigation remain future ideas; Docker Compose and CI exist.
 
 The incident and investigation modules will initially be feature packages in one
 backend application, not separate deployables. API/event contracts and integrations
@@ -233,8 +233,8 @@ through a small controlled tool layer (`get_incident`/`get_incident_evidence`
 over HTTP to the backend's existing read-only incident API,
 `get_service_metrics` via the same PromQL `PrometheusTelemetry.java` uses,
 `get_root_cause_prediction` calling the Step 6 classifier in-process, and a
-documented-limited `get_recent_events` scoped to the incident's own
-evidence, since `ai-service` has no live Kafka consumer), builds a prompt
+recorded events from the incident and correlation-matched backend evidence
+(Step 10), since `ai-service` has no live Kafka consumer), builds a prompt
 that clearly separates instructions from evidence, and asks an
 `LLMProvider` for a structured, schema-validated investigation.
 
@@ -305,3 +305,92 @@ this stage, same as every other API in this project).
 injects a real controlled incident, and checks the dashboard's exact API
 surface end-to-end including the CORS grant/rejection behavior above, before
 re-running `verify_step7.py` (which chains to Steps 6/5/4/3/2).
+
+## Step 9 Docker + CI/CD
+
+Step 9 containerizes the eight applications Steps 1-8 already run as host
+processes and adds a GitHub Actions pipeline. It does not change what any
+of them do - same jars, same FastAPI app, same React build - only how
+they're packaged and how they reach each other.
+
+`simulated-services/docker-compose.yml` gained a new **`full-stack`
+profile** containing all eight application services, alongside the
+existing `kafka` service (no profile - always on) and `prometheus`
+(`monitoring` profile, now also `full-stack`). This is additive: `docker
+compose up -d` and `docker compose --profile monitoring up -d` behave
+exactly as before, which is what every `verify_step2..8.py` script still
+uses. The full containerized stack is a separate, mutually exclusive way to
+run the same project (`docker compose --profile full-stack up -d --build`),
+since it binds the identical host ports (8081-8086, 8000, 5173) the host
+processes use.
+
+**The Docker networking rule**: container-to-container calls use the
+Compose service name, never `localhost`/`host.docker.internal` -
+`order-service` calls `http://inventory-service:8085` and
+`http://payment-service:8084`; all Kafka clients use `kafka:19092` (the
+existing `INTERNAL` listener `kafka-init` already used); `backend` and
+`ai-service` reach Prometheus at `http://prometheus:9090`; `ai-service`
+reaches the backend at `http://backend:8081`. The one deliberate exception
+is the frontend's own `VITE_BACKEND_URL`/`VITE_AI_SERVICE_URL`: since Vite
+bakes these into the JavaScript bundle at build time and that bundle runs
+in the user's *browser* (outside the Docker network entirely), they must
+stay host-published addresses (`http://127.0.0.1:8081`,
+`http://127.0.0.1:8000`), passed as Docker build args rather than a runtime
+Compose `environment:` block.
+
+Prometheus gained a **second, additive scrape job**
+(`simulated-services-docker` in `monitoring/prometheus.yml`) targeting the
+four simulators by Docker service name, alongside the untouched
+`simulated-services` job (`host.docker.internal`-based, used by the
+host-process workflow). Every existing PromQL query in this project
+(`PrometheusTelemetry.java`, `generate_dataset.py`, `telemetry.py`) filters
+`job="simulated-services"` explicitly, so the new job changes nothing about
+what Steps 5-8 see; it just lets Prometheus also monitor the containerized
+services when `full-stack` is running.
+
+Startup ordering uses `depends_on: ... condition: service_healthy`
+throughout, not bare `depends_on` (which only waits for a container to
+*start*, not for the application inside it to be ready) - every service
+already had a real, existing HTTP health endpoint suitable for a
+`HEALTHCHECK` (`/api/health` for the backend, `/health` for ai-service,
+`/actuator/health` for the four simulators and Event Observer, `/` for the
+nginx-served frontend); none needed a new endpoint added.
+
+Each Dockerfile is a multi-stage build for the Java services and the
+frontend (build tools never reach the final image - only the jar, or only
+`dist/`), and a single-stage `python:3.12-slim` image for `ai-service`
+(pip installs published wheels; a build stage would remove nothing). All
+run as a non-root user except the frontend's nginx master process, which
+needs root only to bind port 80 - its request-handling worker processes
+already drop to nginx's unprivileged user by nginx's own default config.
+
+`.github/workflows/ci.yml` runs Java tests (matrix, one job per
+service), Python tests (`ai-service`), frontend TypeScript/build/tests, a
+Docker build for all eight images (never pushed anywhere), and a Compose
+config validation - on every push and pull request, with zero required
+secrets.
+
+Full details, the exact environment variables, all "how to run it"
+commands and known limitations are in
+[docker-ci-cd.md](docker-ci-cd.md). `simulated-services/scripts/verify_step9.py`
+builds and starts the full-stack profile, verifies it end-to-end (including
+one real forced-payment-failure incident scenario entirely inside
+containers), and tears it down - see
+[step-9-verification.md](step-9-verification.md) for the actual results and
+why it cannot run at the same time as the host-process verify scripts.
+
+## Step 10 fault verification and completion
+
+The real-service verifier uses existing payment failure/latency controls,
+inventory rejection and a controlled User Service stop. It checks correlated
+Kafka events, metric evidence, incident identity, ML ranking, fallback output,
+dashboard API CORS and recovery. No new application service or detector rule is
+introduced. See [final verification](step-10-verification.md).
+
+The production-shaped Compose topology has ten long-running containers plus a
+short-lived Kafka topic initializer. Health checks are local liveness checks,
+not a substitute for an end-to-end scenario. The current backend and Python
+PromQL still select `job="simulated-services"`, reached through host-published
+simulator ports even in full-stack mode. The additional Docker-name scrape job
+is separately monitored. This host-gateway dependency is a portability limitation,
+not proof of an entirely internal telemetry path.

@@ -2,8 +2,9 @@
 
 Monitoring here means collecting evidence about service behavior: request rates,
 latencies, outcomes, JVM/process usage, and whether metrics can be scraped.
-It does **not** mean detecting incidents yet. No alerts, detector, ML, LLM,
-dashboard, Grafana, centralized log store or automatic remediation is added.
+This guide covers collection. Step 5 now detects incidents, and Steps 6-8
+provide ML, AI investigations and a dashboard. Grafana, centralized logs and
+automatic remediation are not implemented.
 
 ## Three complementary sources
 
@@ -15,11 +16,10 @@ dashboard, Grafana, centralized log store or automatic remediation is added.
 3. **Kafka domain events:** the Step 3 event contract records business actions,
    preserving correlation IDs across the existing HTTP order workflow.
 
-Metrics summarize behavior and do not identify individual requests. A future
-Step 5 detector can query Prometheus for a service/time window and use logs and
-Kafka events to examine individual actions. No detector or new normalized
-telemetry DTO is implemented: Prometheus samples and the versioned event envelope
-already provide the required representations.
+Metrics summarize behavior and do not identify individual requests. The
+Step 5 detector queries Prometheus for aggregate signals and consumes Kafka
+events for request evidence. Logs are available for manual inspection; the
+detector does not ingest arbitrary log files.
 
 ## Architecture
 
@@ -317,3 +317,5 @@ References:
 [Micrometer naming](https://docs.micrometer.io/micrometer/reference/concepts/naming.html),
 [Prometheus installation](https://prometheus.io/docs/prometheus/latest/installation/),
 [Docker host networking](https://docs.docker.com/desktop/features/networking/networking-how-tos/).
+
+The Step 10 suite checks both scrape jobs and measured incident evidence. A payment decline (HTTP 422) does not count toward the HTTP 5xx rule; downstream timeouts (HTTP 504) do. See [final verification](step-10-verification.md).

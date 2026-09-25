@@ -49,3 +49,15 @@ class IncidentClient:
     def get_incident_evidence(self, incident_id: str) -> list:
         """Tool: get_incident_evidence."""
         return self.get_incident(incident_id).evidence
+
+    def list_incidents(self) -> list[IncidentDTO]:
+        """Read recorded evidence for correlation matching, not a live Kafka query."""
+        try:
+            response = httpx.get(f"{self._base_url}/api/incidents", timeout=self._timeout)
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, list):
+                raise ValueError("Expected incident list")
+            return [IncidentDTO.model_validate(row) for row in payload]
+        except (httpx.HTTPError, ValueError) as error:
+            raise IncidentServiceUnavailableError("Related incident evidence unavailable") from error

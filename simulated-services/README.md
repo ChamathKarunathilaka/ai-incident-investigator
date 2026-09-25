@@ -1,13 +1,15 @@
-# Simulated microservices - Steps 2 through 4
+# Simulated microservices and fault verification
 
 Four independent Java 21 / Spring Boot 3.5.16 / Maven applications simulate a
 small commerce workflow. State is in memory and disappears when each service
 restarts. No shared Java library or shared parent POM is introduced.
 
-The investigation backend, frontend and Python service remain unchanged.
 Step 3 adds a local Docker Compose Kafka broker and an independent Event Observer.
-Step 4 adds metrics and optional Prometheus. Persistence, incident detection,
-ML, LLMs, broader deployment and CI/CD remain future work.
+Step 4 adds metrics and optional Prometheus. Incident detection,
+ML prediction, AI investigations, the React dashboard, Docker Compose and CI
+are implemented in the wider project; durable application persistence is not.
+See the root README and
+[final fault verification](../docs/step-10-verification.md).
 
 ## Architecture
 

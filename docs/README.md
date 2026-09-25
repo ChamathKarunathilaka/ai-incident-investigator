@@ -1,7 +1,7 @@
 # Project documentation
 
 The root README is the source of truth for the architecture and ten-step roadmap.
-[Architecture decisions](architecture.md) explain the foundations, simulator boundaries and the Kafka, Step 4 telemetry, Step 5 incident-detection, Step 6 ML root-cause, Step 7 AI investigation and Step 8 dashboard architecture.
+[Architecture decisions](architecture.md) explain the foundations, simulator boundaries and the Kafka, Step 4 telemetry, Step 5 incident-detection, Step 6 ML root-cause, Step 7 AI investigation, Step 8 dashboard and Step 9 Docker/CI-CD architecture.
 
 [Step 2 verification](step-2-verification.md) records the automated and live HTTP checks.
 
@@ -18,3 +18,9 @@ The root README is the source of truth for the architecture and ten-step roadmap
 [AI investigation guide](ai-investigation.md) documents Step 7's agent architecture, evidence/tool layer, LLM provider abstraction, investigation schema, prompt-injection defense, failure handling, API and results.
 
 The [dashboard's own README](../frontend/README.md) documents Step 8's frontend architecture, environment variables and how to run/build/test it; [architecture decisions](architecture.md#step-8-react-incident-dashboard) covers the CORS changes and the new AI-service convenience endpoint it uses.
+
+[Docker/CI-CD guide](docker-ci-cd.md) documents Step 9's Dockerfiles, the `full-stack` Compose profile, container networking/healthchecks, observability additions, the GitHub Actions pipeline, and known limitations.
+[Step 9 verification](step-9-verification.md) records the actual containerized-stack and regression results.
+
+[Final verification and fault scenarios](step-10-verification.md) distinguishes implementation, local tests, live results and release gates.
+[CV and interview notes](cv-project-description.md) provides evidence-based project explanations and limitations.

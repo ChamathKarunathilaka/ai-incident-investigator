@@ -8,8 +8,48 @@ replace the Step 6 model.
 """
 from __future__ import annotations
 
-from app.investigation.schema import IncidentDTO
+from datetime import timedelta
+
+from app.investigation.schema import EvidenceDTO, IncidentDTO
 from app.ml.model import ModelNotAvailableError, PredictionResult, RootCausePredictor
+
+
+EVENT_FEATURES = {
+    "PaymentFailed": ("payment-service", "payment_failure_event_count"),
+    "InventoryReservationFailed": ("inventory-service", "inventory_failure_event_count"),
+    "OrderRejected": ("order-service", "order_failure_event_count"),
+    "OrderReviewRequired": ("order-service", "order_failure_event_count"),
+}
+
+
+def correlated_failure_events(incident: IncidentDTO, related: list[IncidentDTO]) -> list[EvidenceDTO]:
+    """Only actual event IDs sharing this incident's request correlations/window.
+
+    Do not copy another incident's aggregate count: it can contain unrelated
+    requests. Recorded evidence is bounded by the backend's evidence retention.
+    """
+    correlations = {e.correlation_id for e in incident.evidence if e.event_id and e.correlation_id}
+    if not correlations:
+        return []
+    window = max((e.window_seconds for e in incident.evidence), default=0)
+    lower = incident.updated_at - timedelta(seconds=window)
+    events = {}
+    for source in [incident, *related]:
+        for item in source.evidence:
+            contract = EVENT_FEATURES.get(item.signal)
+            if (contract and source.affected_service == contract[0] and item.event_id
+                    and item.correlation_id in correlations
+                    and lower <= item.timestamp <= incident.updated_at):
+                events.setdefault(item.event_id, item)
+    return list(events.values())
+
+
+def correlated_event_features(events: list[EvidenceDTO]) -> dict[str, float]:
+    counts: dict[str, float] = {}
+    for event in events:
+        feature = EVENT_FEATURES[event.signal][1]
+        counts[feature] = counts.get(feature, 0.0) + 1.0
+    return counts
 
 
 def incident_evidence_to_kafka_features(incident: IncidentDTO) -> dict[str, float]:

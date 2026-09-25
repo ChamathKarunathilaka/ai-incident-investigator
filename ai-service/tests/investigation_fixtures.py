@@ -98,6 +98,9 @@ class StubIncidentClient:
             raise IncidentServiceUnavailableError("backend down")
         return self._incident
 
+    def list_incidents(self) -> list[IncidentDTO]:
+        return []
+
 
 class StubPrometheusClient:
     def __init__(self, metrics: dict | None = None, unavailable: bool = False):

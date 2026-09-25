@@ -3,6 +3,12 @@ global:
   scrape_timeout: 3s
 
 scrape_configs:
+  # Host-dev target: the four simulators run as plain host processes (see
+  # the root README's "Run locally" and every verify_stepN.py script), so
+  # Prometheus (itself a container) reaches them through the Docker
+  # host-gateway alias. All existing PromQL in this project explicitly
+  # matches job="simulated-services", so the Step 9 job below is additive
+  # and never changes what these queries see.
   - job_name: simulated-services
     metrics_path: /actuator/prometheus
     honor_labels: true
@@ -17,5 +23,28 @@ scrape_configs:
         labels:
           service: payment-service
       - targets: ["host.docker.internal:8085"]
+        labels:
+          service: inventory-service
+
+  # Step 9 full-stack target: the same four simulators running as containers
+  # on this Compose network, reached by Docker service name (never
+  # localhost/host.docker.internal - see docs/docker-ci-cd.md). Only
+  # scraped successfully when the "full-stack" profile is up; harmlessly
+  # shows as "down" the rest of the time, same as any other unreachable
+  # static target.
+  - job_name: simulated-services-docker
+    metrics_path: /actuator/prometheus
+    honor_labels: true
+    static_configs:
+      - targets: ["user-service:8082"]
+        labels:
+          service: user-service
+      - targets: ["order-service:8083"]
+        labels:
+          service: order-service
+      - targets: ["payment-service:8084"]
+        labels:
+          service: payment-service
+      - targets: ["inventory-service:8085"]
         labels:
           service: inventory-service

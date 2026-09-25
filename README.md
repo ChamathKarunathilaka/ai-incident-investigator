@@ -1,10 +1,15 @@
 # AI Incident Investigator
 
-An internship portfolio project for Software Engineering and AI/ML: build a
+A project for Software Engineering and AI/ML: build a
 platform that gathers evidence from simulated microservices, detects incidents,
 predicts probable causes with ML, and uses an LLM to write evidence-based reports.
 
-**Current state: Step 8 of 10 - React incident investigation dashboard.**
+**Current state: Steps 1-10 implemented, with final verification complete.**
+See [final verification](docs/step-10-verification.md) for the distinction between
+implemented features, passing tests, live results and remaining release gates -
+GitHub Actions has not been executed on GitHub's own runners, and a handful of
+other explicitly-listed items (real browser pixels, a paid LLM run, production
+load testing) remain unverified locally by design.
 The Java backend runs a deterministic, rule-based incident detection engine
 (Step 5): it polls Prometheus and consumes the `incident-events` Kafka topic,
 deduplicates active faults, exposes `/api/incidents`, and publishes
@@ -15,16 +20,23 @@ investigation agent (Step 7) that gathers that incident's evidence plus the
 Step 6 prediction, asks a configured LLM to produce a structured,
 evidence-cited investigation under strict fact/inference separation rules,
 and falls back to a deterministic evidence-only report when no LLM is
-configured or the call/response fails. The React frontend (Step 8) is now a
+configured or the call/response fails. The React frontend (Step 8) is a
 real incident investigation dashboard - list/filter/select incidents, see
 their Step 5 evidence, Step 6 root-cause probabilities and a Step 7
 investigation on demand - calling the real backend and AI service APIs, not
-mock data. The four simulators still expose HTTP/JVM and business metrics
-through Actuator, and the existing HTTP workflow, Kafka events, Event
-Observer and correlation IDs remain intact.
+mock data. Step 9 adds Dockerfiles for all eight applications, a
+`full-stack` Docker Compose profile that runs the entire system as
+containers on one network (container-to-container calls use Docker service
+names, never `localhost`), and a GitHub Actions CI pipeline (Java/Python/
+frontend tests, Docker builds, Compose validation) - without changing any
+existing host-process workflow or API. The four simulators still expose
+HTTP/JVM and business metrics through Actuator, and the existing HTTP
+workflow, Kafka events, Event Observer and correlation IDs remain intact.
 
-See the [dashboard guide](docs/architecture.md#step-8-react-incident-dashboard)
-for the frontend architecture and how to run it, the [AI investigation
+See the [Docker/CI-CD guide](docs/docker-ci-cd.md) for the container
+architecture, Compose services, healthchecks and CI pipeline, the [dashboard
+guide](docs/architecture.md#step-8-react-incident-dashboard) for the
+frontend architecture and how to run it, the [AI investigation
 guide](docs/ai-investigation.md) for the agent architecture, evidence/tool
 layer, prompt design, prompt-injection defense and API, the [ML root-cause
 guide](docs/ml-root-cause.md) for the feature schema, training pipeline, API
@@ -32,22 +44,22 @@ and results, the [incident detection guide](docs/incident-detection.md) for
 rules, thresholds, deduplication and the API, the [monitoring
 guide](docs/monitoring.md) for commands, metrics and limits, [simulator
 guide](simulated-services/README.md) for APIs, and [event
-contract](docs/events.md) for delivery semantics. PostgreSQL, broader
-deployment and CI/CD remain future work.
+contract](docs/events.md) for delivery semantics. PostgreSQL and cloud
+deployment remain future work.
 
 ## Goals
 
 - Practice understandable service boundaries, HTTP APIs, and event-driven systems.
 - Build reproducible simulated incidents and an evidence trail.
 - Evaluate ML predictions rather than inventing confidence scores.
-- Ground future LLM reports in collected evidence and state uncertainty.
+- Ground LLM reports in collected evidence and state uncertainty.
 - Add automated tests, observability, and delivery tooling as the system grows.
 
 ## Current components
 
 | Component | Location | Implemented behavior | Default URL |
 | --- | --- | --- | --- |
-| Java backend | backend/ | GET /api/health, incident detection engine, GET /api/incidents | http://127.0.0.1:8080/api/health |
+| Java backend | backend/ | GET /api/health, incident detection engine, GET /api/incidents | http://127.0.0.1:8081/api/health |
 | React frontend | frontend/ | Incident investigation dashboard: list/filter, evidence, root cause, AI investigation | http://127.0.0.1:5173 |
 | Python AI service | ai-service/ | GET /health, POST /api/ml/root-cause/predict, POST /api/investigations | http://127.0.0.1:8000/health |
 | Simulated services | simulated-services/ | Four HTTP services, order workflow and fault simulation | Ports 8082-8085 |
@@ -59,34 +71,34 @@ deployment and CI/CD remain future work.
 The foundation backend and AI-service health endpoints return HTTP 200 and JSON:
 `{"status":"UP","service":"backend"}` or
 `{"status":"UP","service":"ai-service"}`.
-They confirm process liveness only. The frontend does not check other services.
+They confirm process liveness only. The dashboard polls backend, AI-service and Prometheus status; health does not
+prove the entire incident pipeline is ready.
 
 
-## Implemented Step 8 architecture
+## Implemented architecture
 
 ```mermaid
 flowchart TD
-    Traffic --> Order["Order :8083"]
-    Traffic --> User["User :8082"]
-    Order -->|HTTP reserve / release| Inventory["Inventory :8085"]
-    Order -->|HTTP payment| Payment["Payment :8084"]
-    Order -->|JSON events| Kafka["Kafka :9092 / incident-events"]
-    Inventory -->|JSON events| Kafka
-    Payment -->|JSON events| Kafka
-    Kafka --> Observer["Event Observer :8086"]
-    Kafka --> Backend["Backend :8080 incident detection"]
-    Prom["Prometheus :9090"] -->|scrape metrics| User
-    Prom -->|scrape metrics| Order
-    Prom -->|scrape metrics| Payment
-    Prom -->|scrape metrics| Inventory
-    Prom -->|PromQL| Backend
-    Backend -->|IncidentDetected / IncidentResolved| Kafka
-    Dashboard["React dashboard :5173"] -->|GET /api/incidents, /api/incidents/id, /evidence| Backend
-    Dashboard -->|GET /api/ml/root-cause/for-incident/id| AI["AI service :8000"]
-    Dashboard -->|POST /api/investigations| AI
-    AI -->|get_incident / get_incident_evidence| Backend
-    AI -->|get_service_metrics| Prom
-    AI -.->|LLM call, if configured| LLMProvider["LLM provider (OpenAI-compatible)"]
+    Dashboard[React Dashboard] --> Backend[Spring Boot Backend]
+
+    Backend --> Detection[Incident Detection]
+    Backend --> IncidentAPI[Incident APIs]
+
+    Detection --> Prometheus[Prometheus]
+    Detection --> Kafka[Kafka]
+
+    Prometheus --> User[User Service]
+    Order[Order Service] --> Kafka
+    Payment[Payment Service] --> Kafka
+    Inventory[Inventory Service] --> Kafka
+
+    Kafka --> Observer[Event Observer]
+
+    Dashboard --> AI[Python AI Service]
+    AI --> Backend
+    AI --> Prometheus
+    AI --> ML[ML Root Cause]
+    AI --> Investigation[AI Investigation]
 ```
 
 Kafka is an event stream alongside synchronous HTTP calls. Event Observer only
@@ -107,40 +119,32 @@ fallback).
 
 ## Planned investigation architecture
 
-The simulator-to-Kafka, incident-detection, ML root-cause prediction and AI
-investigation links below are implemented; the remaining links (a persisted
-investigation module inside the Java backend, PostgreSQL, and the dashboard)
-are planned. ML root-cause prediction (Step 6) and the investigation agent
-(Step 7) already exist in the Python service as independently callable
-endpoints (see above), not yet called automatically by Java.
+Incident detection (Step 5), ML root-cause prediction (Step 6), the AI
+investigation agent (Step 7), and the React dashboard (Step 8) are implemented.
+The dashboard currently calls the Spring Boot incident APIs and the Python AI
+service directly. The diagram below shows the planned backend-mediated
+investigation flow; the Spring Boot Investigation API and its orchestration
+of the Python service remain future work.
 
 ```mermaid
 flowchart TD
-    UI["React frontend"] -->|HTTP / JSON| API["Spring Boot API"]
-    subgraph Backend["Spring Boot backend"]
-        API --> Incident["Incident module"]
-        API --> Investigation["Investigation module"]
-        Events["Event processing and detection"] --> Incident
-        Investigation --> Incident
-    end
-    Incident -->|Persist incidents and evidence| DB[("PostgreSQL")]
-    Investigation -->|Persist reports| DB
-    Investigation -->|HTTP / JSON| AI["Python FastAPI service"]
-    AI --> ML["ML root-cause prediction"]
-    AI --> LLM["LLM evidence-based investigation"]
-    Sim["Order / Payment / Inventory"] -->|Events| Kafka["Apache Kafka"]
-    Kafka --> Events
-    Obs["Observability (planned)"] -.-> Backend
-    Obs -.-> Sim
-    Obs -.-> AI
+    UI[React Dashboard] --> API[Spring Boot Backend]
+    API --> INC[Incident Detection]
+    API --> INV[Future Investigation API]
+    INC --> PROM[Prometheus]
+    INC --> KAFKA[Kafka]
+    INV --> AI[Python FastAPI AI Service]
+    AI --> Backend
+    AI --> Prometheus
+    AI --> ML[ML Root Cause]
+    AI --> LLM[AI Investigation Agent]
+    API --> DB[Future PostgreSQL]
 ```
 
-The browser will call Java; Java will orchestrate investigations and call Python.
-Three simulators already publish events to Kafka. The investigation backend will
-consume the stream in a later step; currently only Event Observer and the
-backend's incident detector consume it. PostgreSQL will hold incidents,
-evidence, and reports owned by the backend. Contracts and failure handling
-will be designed in the relevant development step.
+Order, Payment and Inventory publish events to Kafka; User Service provides
+HTTP APIs and metrics but does not publish events. Event Observer and the
+backend's incident detector consume those events. PostgreSQL persistence for
+incidents, evidence, and reports remains planned, as shown above.
 See [architecture decisions](docs/architecture.md).
 
 ## Technology stack
@@ -149,15 +153,16 @@ See [architecture decisions](docs/architecture.md).
 Vitest + React Testing Library, Python 3.12+, FastAPI, Uvicorn, Actuator,
 Micrometer, Prometheus, JUnit tests, pytest, Spring Kafka, a Docker Compose
 Kafka broker, scikit-learn (`RandomForestClassifier`) with pandas/joblib for
-the Step 6 ML baseline, and an OpenAI-compatible LLM call over `httpx` (no
-vendor SDK) for the Step 7 investigation agent.
+the Step 6 ML baseline, an OpenAI-compatible LLM call over `httpx` (no
+vendor SDK) for the Step 7 investigation agent, Docker (multi-stage builds,
+Compose profiles, healthchecks) and GitHub Actions for Step 9.
 
-**Later:** PostgreSQL, broader Docker deployment, GitHub Actions, broader
-observability tooling, and system-level test suites.
+**Later:** PostgreSQL, cloud deployment, and broader observability tooling
+(centralized log aggregation, alerting) beyond what Steps 4/9 already cover.
 
 ## Ten-step development roadmap
 
-Steps 1-8 are implemented. User-specified steps take precedence over the original
+Steps 1-9 are implemented. User-specified steps take precedence over the original
 draft; persistence and the remaining roadmap are provisional.
 
 | Step | Scope | Status |
@@ -170,11 +175,26 @@ draft; persistence and the remaining roadmap are provisional.
 | 6 | Live-captured labeled dataset, scikit-learn root-cause classifier and prediction API | Implemented |
 | 7 | LLM investigation agent grounded in evidence, with a deterministic fallback | Implemented |
 | 8 | React incident investigation dashboard, calling the real backend/AI service APIs | Implemented |
-| 9 | Broader Docker deployment and observability | Planned |
-| 10 | Integration/end-to-end tests, GitHub Actions CI/CD and final documentation | Planned |
+| 9 | Docker containerization, Docker Compose, CI/CD, automated testing and observability | Implemented |
+| 10 | Fault simulation, final verification, documentation and project completion | Implemented and verified |
 
-Meaningful automated tests will accompany behavior as it is added; Step 10
-consolidates system-level checks. Step 1 uses manual startup/HTTP/build smoke checks.
+Meaningful automated tests accompany behavior as it is added; Step 9
+consolidates containerized testing and CI checks, while Step 10 focuses on
+final fault simulation, documentation and project completion. Step 1 uses manual startup/HTTP/build smoke checks.
+
+## Final verification and limitations
+
+The [Step 10 report](docs/step-10-verification.md) records exact local test counts,
+real fault-scenario results, failures and release gates. Earlier step results
+below are historical and do not imply the final regression is green.
+[CV/interview notes](docs/cv-project-description.md) explain the design and its limits.
+
+The system has no authentication, durable application database, cloud deployment
+or automatic remediation. Kafka publishing is best effort. The small ML dataset
+uses a row-level split with correlated-snapshot leakage risk; its recorded 1.00
+accuracy is not production performance. The fake provider is a test double,
+not evidence of a successful real LLM run. GitHub CI runner execution and browser
+pixel verification must be reported separately from local API checks.
 
 ## Development prerequisites
 
@@ -184,8 +204,13 @@ consolidates system-level checks. Step 1 uses manual startup/HTTP/build smoke ch
 - Python 3.12+ with pip and venv.
 - Git and a web browser.
 - Internet access for dependency and Docker image downloads.
-- For Kafka and Step 4 monitoring: Docker Desktop in Linux-container mode (WSL 2 backend on Windows),
-  or Docker Engine with the Compose plugin on Linux.
+- For Kafka, Step 4 monitoring, and Step 9's containerized full-stack profile:
+  Docker Desktop in Linux-container mode (WSL 2 backend on Windows), or
+  Docker Engine with the Compose plugin on Linux. Kafka and Prometheus in Docker are
+  required for the full host-process incident workflow (JDK/Node/Python above
+  still needed for that); the full-stack Docker profile needs nothing
+  beyond Docker itself, since Maven/Node/Python all run *inside* the build
+  stages - see [docs/docker-ci-cd.md](docs/docker-ci-cd.md).
 
 No PostgreSQL, Kafka, Docker, LLM key, or cloud account is needed for Steps 1-2.
 Runtime compatibility references:
@@ -201,6 +226,7 @@ Open three terminals at the repository root. These commands target PowerShell.
 
 ```powershell
 cd backend
+$env:SERVER_PORT = "8081"
 mvn.cmd spring-boot:run
 ```
 
@@ -218,11 +244,15 @@ npm.cmd run dev
 cd ai-service
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:BACKEND_BASE_URL = "http://127.0.0.1:8081"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 On macOS/Linux, use `mvn`, `npm`, and `python3`; replace
 `.\.venv\Scripts\python.exe` with `.venv/bin/python`.
+For the backend on macOS/Linux, use `SERVER_PORT=8081 mvn spring-boot:run`
+from `backend/` instead of the PowerShell environment assignment. For the AI
+service, set `BACKEND_BASE_URL=http://127.0.0.1:8081` before starting Uvicorn.
 Virtual-environment activation is optional when using its interpreter directly.
 Stop each server with Ctrl+C.
 
@@ -231,7 +261,7 @@ Stop each server with Ctrl+C.
 With all three servers running:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8080/api/health
+Invoke-RestMethod http://127.0.0.1:8081/api/health
 Invoke-RestMethod http://127.0.0.1:8000/health
 ```
 
@@ -262,13 +292,17 @@ test suites too. The frontend build checks TypeScript and bundles the applicatio
 
 ## Configuration and repository hygiene
 
-Spring reads SERVER_PORT and SERVER_ADDRESS from the environment; defaults are
-8080 and 127.0.0.1. Change Vite's port with `npm.cmd run dev -- --port 5174`,
+The project uses backend port 8081 at 127.0.0.1. Set `SERVER_PORT=8081`
+when running locally, as shown above, to match the frontend and Compose setup.
+Spring reads `SERVER_PORT` and `SERVER_ADDRESS`; the address defaults to
+127.0.0.1. The unchanged backend configuration falls back to port 8080 only
+if `SERVER_PORT` is unset. Change Vite's port with `npm.cmd run dev -- --port 5174`,
 or Uvicorn's with `--port 8001`. Vite fails on occupied ports instead of silently
 switching. No component needs secrets or environment files in Step 1.
 
 Local .env files, virtual environments, dependencies, logs, and build output are
-ignored by Git. These applications do not automatically load .env files.
+ignored by Git. Java and Python require exported environment variables;
+Vite loads frontend `.env.local` automatically and Compose reads its own `.env`.
 Commit package-lock.json and requirements.txt; do not commit generated output.
 See each component README for its responsibility and commands.
 
@@ -286,8 +320,8 @@ Node 24.13.1, npm 11.8.0, and Python 3.12.10:
   heading and "Frontend is running" status.
 - Temporary verification servers were stopped after the checks.
 
-Port 8080 was already occupied on this machine, so the backend runtime check used
-8081. To run here without changing the default configuration:
+The backend runtime check used port 8081, which is also the current project
+port. Run the backend with this explicit setting:
 
 ```powershell
 cd backend
@@ -296,7 +330,8 @@ mvn.cmd spring-boot:run
 ```
 
 Then use http://127.0.0.1:8081/api/health. This environment setting applies to the
-current terminal. The other components do not call the backend yet.
+current terminal. The React dashboard and Python AI service use the backend
+for incident data.
 
 ## Step 4 verification
 

@@ -22,3 +22,6 @@ __pycache__/
 Thumbs.db
 
 simulated-services/*/target/
+
+# Local verification reports (the reviewed summary lives in docs/)
+.verification/

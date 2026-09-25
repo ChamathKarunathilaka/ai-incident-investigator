@@ -17,10 +17,12 @@ From this directory:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:BACKEND_BASE_URL = "http://127.0.0.1:8081"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 On macOS/Linux use `python3 -m venv .venv` and `.venv/bin/python`.
+Set `BACKEND_BASE_URL=http://127.0.0.1:8081` in the Unix shell before Uvicorn.
 No activation or PowerShell execution-policy change is necessary.
 
 GET http://127.0.0.1:8000/health returns HTTP 200:
@@ -36,7 +38,7 @@ root-cause probabilities; it returns HTTP 503 until a model has been trained
 
 POST http://127.0.0.1:8000/api/investigations accepts `{"incident_id": "..."}`,
 fetches that incident from the Java backend (`BACKEND_BASE_URL`, default
-`http://127.0.0.1:8080`), gathers Prometheus telemetry and the Step 6
+`http://127.0.0.1:8080` only when unset; use 8081 for this project), gathers Prometheus telemetry and the Step 6
 prediction, and returns a structured investigation - `generated_by: "llm"`
 when `LLM_API_KEY` is configured and the call succeeds, `generated_by:
 "fallback"` otherwise (no API key is required to run this service). Copy
@@ -81,3 +83,20 @@ requirements.txt pins the resolved runtime environment, including transitive
 dependencies. Check consistency with `python -m pip check` using the venv.
 No database connection exists today; the trained model and investigations
 are, respectively, a file artifact and an in-memory store.
+
+## Docker (Step 9)
+
+```powershell
+docker build -t ai-investigator/ai-service .
+docker run --rm -p 8000:8000 -e BACKEND_BASE_URL=http://host.docker.internal:8081 ai-investigator/ai-service
+```
+
+`Dockerfile` is single-stage (`python:3.12-slim` - pip installs published
+wheels, so a build stage saves nothing here), non-root user, and bakes in
+the *committed* `data/` and `models/` artifacts (see
+[../docs/ml-root-cause.md](../docs/ml-root-cause.md)), so predictions work
+immediately without training first. `LLM_API_KEY` is never baked into the
+image - pass it as `-e LLM_API_KEY=...` (or leave it unset for the
+deterministic fallback). Normally run as part of the full stack instead of
+standalone - see [../docs/docker-ci-cd.md](../docs/docker-ci-cd.md) and
+`../simulated-services/docker-compose.yml`'s `full-stack` profile.

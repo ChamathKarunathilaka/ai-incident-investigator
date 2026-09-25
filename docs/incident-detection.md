@@ -2,14 +2,14 @@
 
 Step 4 collects telemetry (metrics, structured logs, Kafka domain events).
 Step 5 turns that telemetry into **incidents** using deterministic, rule-based
-detection. Step 6 will predict probable root cause with ML, consuming the
-incidents this step produces. No machine learning, root-cause prediction, LLM,
-React dashboard or automatic remediation is implemented here.
+detection. Step 6 predicts probable root cause with ML, consuming the incidents this
+step produces through the Python evidence collector. ML, AI investigations and
+the dashboard are separate implemented components; automatic remediation is absent.
 
 ```text
 Step 4  ->  collect telemetry (metrics, logs, Kafka events)
 Step 5  ->  detect incidents (this step: deterministic rules, in-memory store, API)
-Step 6  ->  predict root cause with ML (future)
+Step 6  ->  predict root cause with ML (implemented)
 ```
 
 ## Pipeline
@@ -28,7 +28,7 @@ flowchart TD
 ```
 
 The detection engine lives inside the existing Spring Boot backend
-(`backend/`, port 8080/8081) as a new `com.aiincidentinvestigator.incidents`
+(`backend/`, project port 8081; Spring fallback 8080 if unset) as a new `com.aiincidentinvestigator.incidents`
 package. It does not introduce a second monitoring system: it reads the same
 Prometheus instance and the same `incident-events` Kafka topic that Steps 3
 and 4 already produce, and it does not replace the synchronous HTTP order
@@ -233,3 +233,5 @@ Automated unit/integration tests: `backend/src/test/java/.../incidents/`
 (`DetectionRulesTest`, `BusinessEventWindowTest`, `IncidentEngineTest`,
 `IncidentApiTest`, `KafkaIntegrationTest`, `PrometheusTelemetryTest`,
 `ConfigurationValidationTest`) — run with `mvn -f backend/pom.xml test`.
+
+Step 10 additionally verifies recurrence after resolution with a new incident ID and deduplication across three observed `updatedAt` changes. Thresholds remain unchanged. See [final verification](step-10-verification.md).

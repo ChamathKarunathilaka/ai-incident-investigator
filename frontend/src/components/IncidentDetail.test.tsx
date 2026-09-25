@@ -32,7 +32,7 @@ describe('IncidentDetail', () => {
     render(<IncidentDetail incidentId={sampleIncident.incidentId} />);
 
     await waitFor(() => expect(screen.getAllByText('payment-service').length).toBeGreaterThan(0));
-    expect(screen.getByText('68.5%')).toBeInTheDocument();
+    expect(await screen.findByText('68.5%')).toBeInTheDocument();
     expect(screen.getByText(sampleRootCause.disclaimer)).toBeInTheDocument();
   });
 

@@ -4,13 +4,13 @@ Step 5 detects *that* an incident is happening (and where its symptoms show
 up). Step 6 adds a deterministic, classical ML baseline that predicts *which
 service actually caused it* - because the service showing symptoms
 (`affected_service`) is not always the service that is actually broken. Step
-7 will later do deeper, multi-source AI investigation; this step does not use
-an LLM, a dashboard, or any deep-learning framework.
+7 now provides evidence-grounded AI investigation, and Step 8 displays both
+outputs. The classifier itself uses no LLM or deep-learning framework.
 
 ```text
 Step 5  ->  Incident (type, affected service, evidence)
 Step 6  ->  ML root-cause prediction: which SERVICE most likely caused it (this step)
-Step 7  ->  AI investigation agent, multi-source reasoning (future)
+Step 7  ->  AI investigation agent, multi-source reasoning (implemented)
 ```
 
 This step lives entirely in `ai-service/` (Python/FastAPI) and does not
@@ -157,11 +157,14 @@ architecture can attribute a root cause to; a fifth "unknown" class was not
 included because no controlled scenario produces one without inventing an
 unrelated situation).
 
-**No leakage**: nothing in the numeric/categorical features literally states
+**No explicit target column in the inputs**: nothing in the numeric/categorical features literally states
 the label. `affected_service` deliberately does *not* always equal
 `root_cause_service` in the training data (see the worked example above) -
 if it always did, the classifier could trivially copy that one field and the
 evaluation below would show a misleadingly perfect, meaningless result.
+However, the split is by row, not by independent capture run: correlated
+snapshots can cross train/test boundaries. This leakage risk remains; use
+grouped or temporal splits and new independent runs before claiming generalization.
 
 ## Training and evaluation
 
@@ -175,8 +178,8 @@ evaluation below would show a misleadingly perfect, meaningless result.
 4. Refits an identical pipeline (same hyperparameters, same `random_state`)
    on **100% of the dataset** and saves *that* as the deployed artifact -
    standard practice for a small dataset, so the held-out numbers below
-   remain an honest generalization estimate of a pipeline with the same
-   configuration, while the shipped model still benefits from every labeled
+   describe this row-level split only, not independent-run or production
+   generalization, while the shipped model benefits from every labeled
    example. This trade-off is recorded in `model_metadata.json`'s `note`
    field, not hidden.
 5. Saves `models/root_cause_model.joblib` (the fitted pipeline) and
@@ -328,9 +331,9 @@ See "Live results" below for the actual run's numbers.
   formal causal proof. Step 7's deeper multi-source investigation is where
   that reasoning is expected to live.
 - The model does not call live Prometheus/Kafka itself at prediction time;
-  the caller must supply already-computed features. Automating that
-  computation from a live Incident is future integration work, intentionally
-  not built now to avoid coupling Step 6 tightly to Step 5's engine.
+  direct `/predict` callers supply computed features. The implemented
+  `/for-incident/{id}` endpoint and investigation evidence collector now
+  gather incident evidence and Prometheus features automatically.
 
 ## Reproducing Step 6
 
@@ -446,3 +449,5 @@ flag going to zero is a very strong, unambiguous signal. The chained
 regression run then re-verified **Step 5 (43 checks), Step 4 (51 checks),
 Step 3 (41 checks) and Step 2 (33 checks) - all passed**, and the Compose
 stack was brought down cleanly at the end.
+
+The final suite checks payment and inventory top-ranked predictions through `/api/ml/root-cause/for-incident/{id}` against real incident evidence. The committed model and dataset are preserved. See [final verification](step-10-verification.md).

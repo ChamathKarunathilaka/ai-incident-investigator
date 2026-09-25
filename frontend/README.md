@@ -23,11 +23,12 @@ By default the dashboard calls the backend at `http://127.0.0.1:8081` and
 the AI service at `http://127.0.0.1:8000` (Prometheus at
 `http://127.0.0.1:9090` for the System Status panel only). Copy
 `.env.example` to `.env.local` to override any of these - none are secrets,
-just local addresses; see that file. The backend's own default port is
-8080, so set `VITE_BACKEND_URL`/`SERVER_PORT` to match whichever port your
-backend actually runs on.
+just local addresses; see that file. Set `SERVER_PORT=8081` for the project
+backend. Its Spring fallback is 8080 only when that variable is unset.
 
 ## Build and test
+
+`npm.cmd run typecheck` runs the standalone TypeScript check.
 
 ```powershell
 npm.cmd run build     # tsc --noEmit, then vite build -> dist/
@@ -77,3 +78,21 @@ src/
 No router is used - this is a single list/detail dashboard, not a
 multi-page app, so adding one would be unused complexity. No authentication
 is implemented (see docs/architecture.md - not in scope for this step).
+
+## Docker (Step 9)
+
+```powershell
+docker build -t ai-investigator/frontend --build-arg VITE_BACKEND_URL=http://127.0.0.1:8081 --build-arg VITE_AI_SERVICE_URL=http://127.0.0.1:8000 .
+docker run --rm -p 5173:80 ai-investigator/frontend
+```
+
+`Dockerfile` is multi-stage (`node:22-alpine` builds `dist/`, then
+`nginx:1.27-alpine` serves it - Node/npm never reach the final image).
+`VITE_BACKEND_URL`/`VITE_AI_SERVICE_URL` **must** be build args, not a
+runtime environment variable: Vite bakes `import.meta.env.VITE_*` into the
+JavaScript bundle when `vite build` runs, and that bundle then executes in
+the user's browser - outside the Docker network - so it needs a
+browser-reachable address, never a Docker service name. Normally run as
+part of the full stack instead of standalone - see
+[../docs/docker-ci-cd.md](../docs/docker-ci-cd.md) and
+`../simulated-services/docker-compose.yml`'s `full-stack` profile.

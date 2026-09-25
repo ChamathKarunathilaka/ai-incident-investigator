@@ -1,0 +1,144 @@
+# Pipeline: checkout -> Java tests -> Python tests -> frontend tests/build
+# -> Docker image builds -> compose validation -> CI result.
+# No secrets are required or used anywhere in this workflow; nothing is
+# pushed to any registry - see docs/docker-ci-cd.md.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  java-tests:
+    name: Java tests (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - backend
+          - simulated-services/user-service
+          - simulated-services/order-service
+          - simulated-services/payment-service
+          - simulated-services/inventory-service
+          - simulated-services/event-observer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: ${{ matrix.project }}/pom.xml
+      - name: mvn test
+        working-directory: ${{ matrix.project }}
+        run: mvn -B -q test
+
+  python-tests:
+    name: Python tests (ai-service)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+      - name: Install dependencies
+        working-directory: ai-service
+        run: pip install -r requirements.txt
+      # Covers the Step 6 ML pipeline and Step 7 investigation agent tests
+      # (schema, evidence collection, LLM provider abstraction, fallback,
+      # prompt-injection defense, API) - none require a live model, live
+      # infrastructure, or a real LLM API key; see docs/ml-root-cause.md and
+      # docs/ai-investigation.md.
+      - name: pytest
+        working-directory: ai-service
+        run: python -m pytest tests -q
+      - name: Fault verifier contract tests
+        run: python -m unittest discover -s simulated-services/scripts -p test_verify_step10.py -v
+
+  frontend:
+    name: Frontend (TypeScript, tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: npm ci
+        working-directory: frontend
+        run: npm ci
+      # npm run build runs `tsc --noEmit` before `vite build`, so this one
+      # step covers both TypeScript validation and the production bundle.
+      - name: Type-check and build
+        working-directory: frontend
+        run: npm run build
+      - name: Vitest
+        working-directory: frontend
+        run: npm run test
+
+  docker-builds:
+    name: Docker build (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: backend
+            context: backend
+          - service: user-service
+            context: simulated-services/user-service
+          - service: order-service
+            context: simulated-services/order-service
+          - service: payment-service
+            context: simulated-services/payment-service
+          - service: inventory-service
+            context: simulated-services/inventory-service
+          - service: event-observer
+            context: simulated-services/event-observer
+          - service: ai-service
+            context: ai-service
+          - service: frontend
+            context: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image (never pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: false
+          tags: ai-investigator/${{ matrix.service }}:ci
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  compose-config:
+    name: Validate docker-compose.yml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose config (full-stack profile)
+        working-directory: simulated-services
+        run: docker compose --profile full-stack config --quiet
+
+  ci-result:
+    name: CI result
+    runs-on: ubuntu-latest
+    needs: [java-tests, python-tests, frontend, docker-builds, compose-config]
+    if: always()
+    steps:
+      - name: Fail if any required job failed
+        run: |
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "true" ]; then
+            echo "One or more required jobs did not succeed."
+            exit 1
+          fi
+          echo "All jobs passed."
