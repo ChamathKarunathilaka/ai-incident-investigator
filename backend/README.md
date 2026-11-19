@@ -35,11 +35,38 @@ the in-memory `IncidentStore`, and the `/api/incidents` controller.
 environment-overridable SERVER_PORT / SERVER_ADDRESS, `incident-detection.*`
 thresholds, and Kafka client settings.
 
-Spring Web, Validation and Spring Kafka are installed. No database exists;
-incidents live in memory and are lost on restart. `web/WebConfig.java`
+Spring Web, Validation, Spring Kafka, Spring JDBC, Flyway, and the PostgreSQL driver are
+installed. The default `IncidentStore` still lives in memory, so incidents are
+lost on restart. The `postgres` profile creates the `incident_app` schema with
+Flyway but does not yet connect the `IncidentStore` to it. `web/WebConfig.java`
 (Step 8) grants CORS to the React dashboard's origin only
 (`app.cors.allowed-origins`, no wildcard) on `/api/**`. Health reports
 liveness, not readiness.
+
+## PostgreSQL schema (Day 1, step 2)
+
+Start the optional PostgreSQL service as described in
+[../docs/docker-ci-cd.md](../docs/docker-ci-cd.md). Set `POSTGRES_PASSWORD`
+and run the backend with `SPRING_PROFILES_ACTIVE=postgres` to apply the schema.
+`POSTGRES_JDBC_URL` defaults to
+`jdbc:postgresql://127.0.0.1:5432/ai_incident_investigator`; set it to
+`jdbc:postgresql://postgres:5432/ai_incident_investigator` when running the
+backend on the Compose network. `POSTGRES_USER` defaults to `ai_investigator`.
+Without the profile, Flyway is disabled and the backend needs no database.
+
+`src/main/resources/db/migration/V1__create_incident_tables.sql` creates
+`incident_app.incidents` and `incident_app.incident_evidence`. Flyway records
+applied versions in `incident_app.flyway_schema_history`. The schema stores
+incident snapshots and ordered evidence; it checks valid incident states and
+enforces at most one open incident per detector key. The `revision` column is
+reserved for concurrent updates when the PostgreSQL store is implemented.
+Never edit an applied migration; add a new version for subsequent changes.
+
+Run the PostgreSQL integration test with `POSTGRES_TEST_URL`,
+`POSTGRES_TEST_USER`, and `POSTGRES_TEST_PASSWORD` set:
+`mvn -B -q -Dtest=IncidentSchemaMigrationTest test`. The test is skipped during
+ordinary backend tests when `POSTGRES_TEST_URL` is unset. CI runs it against a
+temporary PostgreSQL service.
 
 ## Docker (Step 9)
 
