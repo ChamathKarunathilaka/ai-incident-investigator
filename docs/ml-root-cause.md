@@ -252,6 +252,18 @@ so an unknown value is a 422 from FastAPI/Pydantic, not a silent guess.
 Extra/unexpected JSON fields are also rejected (422). A missing model is a
 503, not a fabricated response.
 
+For a detected incident, `GET /api/ml/root-cause/for-incident/{id}` still
+computes a fresh prediction from current evidence without writing data.
+`POST /api/ml/root-cause/for-incident/{id}/record` computes the same result
+and saves a snapshot with a new `prediction_id`, the model version, the
+features actually used, and the full ranked response. Retrieve that exact
+snapshot with `GET /api/ml/root-cause/predictions/{prediction_id}`. This
+separates live prediction from historical evidence: a later model or telemetry
+change does not rewrite a saved result. The store follows
+`INVESTIGATION_STORE` by default (`memory` or `postgres`); set
+`PREDICTION_STORE` to override it. PostgreSQL mode requires the backend's
+`postgres` profile to have migrated and persisted the incident first.
+
 ## Explainability
 
 `supporting_features` reports the trained `RandomForestClassifier`'s own

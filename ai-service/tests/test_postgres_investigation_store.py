@@ -8,18 +8,23 @@ import pytest
 
 from app.investigation.schema import GeneratedBy, InvestigationResult, RootCauseHypothesis
 from app.investigation.store import PostgresInvestigationStore
+from app.api.ml_root_cause import PredictionRecord, PredictResponse, Prediction, Candidate
+from app.ml.prediction_store import PostgresPredictionStore
 
 
 pytestmark = pytest.mark.skipif(not os.getenv("POSTGRES_TEST_HOST"), reason="requires PostgreSQL")
 
 
-def test_investigation_survives_a_new_store_instance():
-    connection = dict(
+def _connection():
+    return dict(
         host=os.environ["POSTGRES_TEST_HOST"],
         port=int(os.getenv("POSTGRES_TEST_PORT", "5432")),
         dbname="ai_incident_investigator", user=os.environ["POSTGRES_TEST_USER"],
         password=os.environ["POSTGRES_TEST_PASSWORD"],
     )
+
+
+def _insert_incident(connection):
     incident_id = uuid.uuid4()
     with psycopg.connect(**connection) as database:
         database.execute(
@@ -27,9 +32,15 @@ def test_investigation_survives_a_new_store_instance():
                (incident_id, detected_at, updated_at, incident_type, severity,
                 affected_service, title, description, status, source)
                VALUES (%s, now(), now(), 'HIGH_ERROR_RATE', 'HIGH',
-                       'payment-service', 'Failures', 'Test', 'OPEN', 'PROMETHEUS')""",
-            (incident_id,),
+                       %s, 'Failures', 'Test', 'OPEN', 'PROMETHEUS')""",
+            (incident_id, f"payment-test-{incident_id}"),
         )
+    return incident_id
+
+
+def test_investigation_survives_a_new_store_instance():
+    connection = _connection()
+    incident_id = _insert_incident(connection)
 
     result = InvestigationResult(
         investigation_id=str(uuid.uuid4()), incident_id=str(incident_id),
@@ -59,3 +70,24 @@ def test_investigation_survives_a_new_store_instance():
             "WHERE investigation_id = %s", (uuid.UUID(result.investigation_id),),
         ).fetchone()
     assert row == ("fallback", "Payment failures observed")
+
+
+def test_recorded_prediction_retains_features_and_model_version():
+    connection = _connection()
+    incident_id = _insert_incident(connection)
+    record = PredictionRecord(
+        prediction_id=str(uuid.uuid4()), incident_id=str(incident_id),
+        created_at=datetime.now(timezone.utc), features={"payment_error_rate": 0.8},
+        result=PredictResponse(
+            model_version="test-model-1", prediction=Prediction(root_cause="payment-service", confidence=0.8),
+            ranked_candidates=[Candidate(service="payment-service", probability=0.8)],
+            supporting_features=[],
+        ),
+    ).model_dump(mode="json")
+    first = PostgresPredictionStore(**connection)
+    assert first.save(record) == record
+    second = PostgresPredictionStore(**connection)
+    assert PredictionRecord.model_validate(second.find(record["prediction_id"])) == PredictionRecord.model_validate(record)
+    assert second.find("invalid-id") is None
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        first.save(record)

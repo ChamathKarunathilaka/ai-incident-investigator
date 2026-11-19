@@ -8,6 +8,7 @@ from typing import Protocol
 import psycopg
 from psycopg.types.json import Jsonb
 
+from app.db import postgres_connection_settings
 from app.investigation.schema import InvestigationResult
 
 
@@ -72,13 +73,7 @@ def get_investigation_store() -> InvestigationStoreProtocol:
         if mode == "memory":
             _store = InvestigationStore()
         elif mode == "postgres":
-            _store = PostgresInvestigationStore(
-                host=os.getenv("POSTGRES_HOST", "127.0.0.1"),
-                port=int(os.getenv("POSTGRES_PORT", "5432")),
-                dbname=os.getenv("POSTGRES_DB", "ai_incident_investigator"),
-                user=os.getenv("POSTGRES_USER", "ai_investigator"),
-                password=os.getenv("POSTGRES_PASSWORD", ""),
-            )
+            _store = PostgresInvestigationStore(**postgres_connection_settings())
         else:
             raise ValueError(f"Unsupported INVESTIGATION_STORE: {mode}")
     return _store

@@ -68,6 +68,8 @@ Never edit an applied migration; add a new version for subsequent changes.
 `V2__create_investigation_results.sql` adds structured JSONB investigation
 results with a foreign key to the incident. The AI service can use this table
 when `INVESTIGATION_STORE=postgres` is selected.
+`V3__create_prediction_snapshots.sql` stores append-only model results and
+feature snapshots for explicitly recorded incident predictions.
 
 Run the PostgreSQL integration test with `POSTGRES_TEST_URL`,
 `POSTGRES_TEST_USER`, and `POSTGRES_TEST_PASSWORD` set:

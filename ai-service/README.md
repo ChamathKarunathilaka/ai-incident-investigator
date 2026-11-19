@@ -87,6 +87,11 @@ connection variables in `.env.example` to retain results across restarts.
 The backend's `postgres` profile must run Flyway migrations first and persist
 the incident, because the investigation table references its incident ID.
 The service stores validated investigation JSON, not raw prompts or API keys.
+The incident prediction endpoint remains live. To save its exact model output
+and input features, use `POST /api/ml/root-cause/for-incident/{id}/record`;
+read it later at `GET /api/ml/root-cause/predictions/{prediction_id}`.
+Prediction storage follows `INVESTIGATION_STORE` unless `PREDICTION_STORE`
+is set separately.
 
 ## Docker (Step 9)
 
