@@ -40,7 +40,9 @@ The backend uses its in-memory store by default. To persist incidents, set
 `BACKEND_SPRING_PROFILES_ACTIVE=postgres` in `simulated-services/.env` and
 start both the `full-stack` and `persistence` profiles. Flyway migrates the
 schema during backend startup; the backend waits for PostgreSQL's health check.
-The AI service still keeps investigations in memory.
+The AI service keeps investigations in memory by default. To persist them,
+also set `INVESTIGATION_STORE=postgres`; its table is created by the backend's
+Flyway migration before the AI service starts.
 
 From `simulated-services/`, copy `.env.example` to `.env` and replace
 `POSTGRES_PASSWORD` with a local password. Compose reads `.env` from this
@@ -58,7 +60,7 @@ docker compose --profile persistence stop postgres
 ```
 
 For the persistent full stack, set `BACKEND_SPRING_PROFILES_ACTIVE=postgres`
-in `.env`, then run from `simulated-services/`:
+and `INVESTIGATION_STORE=postgres` in `.env`, then run from `simulated-services/`:
 
 ```powershell
 docker compose --profile full-stack --profile persistence up -d --build

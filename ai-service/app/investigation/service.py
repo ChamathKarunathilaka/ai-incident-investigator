@@ -31,7 +31,7 @@ from app.investigation.llm import (
 )
 from app.investigation.prompt import SYSTEM_PROMPT, build_user_prompt, parse_investigation_payload
 from app.investigation.schema import GeneratedBy, InvestigationResult
-from app.investigation.store import InvestigationStore, get_investigation_store
+from app.investigation.store import InvestigationStoreProtocol, get_investigation_store
 from app.investigation.telemetry import PrometheusClient
 from app.ml.model import get_predictor
 
@@ -39,7 +39,7 @@ logger = logging.getLogger("app.investigation")
 
 
 class InvestigationService:
-    def __init__(self, collector: EvidenceCollector, llm_provider: LLMProvider, store: InvestigationStore):
+    def __init__(self, collector: EvidenceCollector, llm_provider: LLMProvider, store: InvestigationStoreProtocol):
         self._collector = collector
         self._llm = llm_provider
         self._store = store

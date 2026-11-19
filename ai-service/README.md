@@ -77,12 +77,16 @@ tools), evidence.py (the collector that calls them), prompt.py (prompt
 construction and response parsing), llm.py (the LLMProvider abstraction and
 its OpenAI/fake/null implementations), fallback.py (the deterministic
 non-LLM investigation), service.py (orchestration) and store.py (the
-in-memory investigation store).
+profile-selected investigation store).
 
 requirements.txt pins the resolved runtime environment, including transitive
 dependencies. Check consistency with `python -m pip check` using the venv.
-No database connection exists today; the trained model and investigations
-are, respectively, a file artifact and an in-memory store.
+The trained model remains a file artifact. Investigations use an in-memory
+store by default. Set `INVESTIGATION_STORE=postgres` and the `POSTGRES_*`
+connection variables in `.env.example` to retain results across restarts.
+The backend's `postgres` profile must run Flyway migrations first and persist
+the incident, because the investigation table references its incident ID.
+The service stores validated investigation JSON, not raw prompts or API keys.
 
 ## Docker (Step 9)
 

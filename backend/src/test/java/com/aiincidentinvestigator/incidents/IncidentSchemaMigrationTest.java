@@ -31,7 +31,7 @@ class IncidentSchemaMigrationTest {
 
     @Test
     void migrationCreatesSchemaAndEnforcesIncidentIntegrity() throws Exception {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("1");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
 
         var url = System.getenv("POSTGRES_TEST_URL");

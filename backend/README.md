@@ -65,6 +65,9 @@ incident snapshots and their ordered evidence in one database transaction;
 the unique open-incident index also prevents duplicate active incidents across
 backend processes. Reads through `/api/incidents` use the selected store.
 Never edit an applied migration; add a new version for subsequent changes.
+`V2__create_investigation_results.sql` adds structured JSONB investigation
+results with a foreign key to the incident. The AI service can use this table
+when `INVESTIGATION_STORE=postgres` is selected.
 
 Run the PostgreSQL integration test with `POSTGRES_TEST_URL`,
 `POSTGRES_TEST_USER`, and `POSTGRES_TEST_PASSWORD` set:
