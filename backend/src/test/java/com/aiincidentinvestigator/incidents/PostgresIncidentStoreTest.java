@@ -47,6 +47,8 @@ class PostgresIncidentStoreTest {
         var separateInstance = new PostgresIncidentStore(jdbc, transactionManager);
         assertThat(separateInstance.find(initial.incidentId())).contains(initial);
         assertThat(separateInstance.active(key)).contains(initial);
+        assertThat(separateInstance.history(initial.incidentId())).extracting(IncidentHistoryEntry::changeType)
+                .containsExactly(IncidentHistoryEntry.ChangeType.CREATED);
         assertThat(separateInstance.create(key, incident(UUID.randomUUID(), service, List.of())))
                 .isEqualTo(initial);
 
@@ -58,12 +60,21 @@ class PostgresIncidentStoreTest {
         assertThat(separateInstance.find(initial.incidentId())).contains(updated);
         assertThat(jdbc.queryForObject("SELECT revision FROM incident_app.incidents WHERE incident_id = ?",
                 Long.class, initial.incidentId())).isEqualTo(1L);
+        assertThat(separateInstance.history(initial.incidentId())).extracting(IncidentHistoryEntry::changeType)
+                .containsExactly(IncidentHistoryEntry.ChangeType.CREATED,
+                        IncidentHistoryEntry.ChangeType.UPDATED);
 
         var resolvedAt = NOW.plusSeconds(20);
         var resolved = store.resolve(initial.incidentId(), resolvedAt);
         assertThat(resolved.status()).isEqualTo(Status.RESOLVED);
         assertThat(resolved.evidence()).containsExactlyElementsOf(updated.evidence());
         assertThat(separateInstance.find(initial.incidentId())).contains(resolved);
+        assertThat(separateInstance.history(initial.incidentId())).extracting(IncidentHistoryEntry::changeType)
+                .containsExactly(IncidentHistoryEntry.ChangeType.CREATED,
+                        IncidentHistoryEntry.ChangeType.UPDATED,
+                        IncidentHistoryEntry.ChangeType.RESOLVED);
+        assertThat(separateInstance.history(initial.incidentId())).extracting(IncidentHistoryEntry::revision)
+                .containsExactly(0L, 1L, 2L);
         assertThat(separateInstance.active(key)).isEmpty();
         assertThat(store.resolve(initial.incidentId(), resolvedAt.plusSeconds(1))).isEqualTo(resolved);
         assertThat(separateInstance.list()).contains(resolved);

@@ -20,4 +20,8 @@ public class IncidentController {
     @GetMapping("/{id}/evidence") public List<Incident.Evidence> evidence(@PathVariable UUID id) {
         return find(id).evidence();
     }
+    @GetMapping("/{id}/history") public List<IncidentHistoryEntry> history(@PathVariable UUID id) {
+        find(id);
+        return store.history(id);
+    }
 }

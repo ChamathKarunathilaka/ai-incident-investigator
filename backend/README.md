@@ -70,6 +70,11 @@ results with a foreign key to the incident. The AI service can use this table
 when `INVESTIGATION_STORE=postgres` is selected.
 `V3__create_prediction_snapshots.sql` stores append-only model results and
 feature snapshots for explicitly recorded incident predictions.
+`V4__create_incident_history.sql` adds an append-only lifecycle record.
+`GET /api/incidents/{id}/history` returns creation, update, and resolution
+entries in revision order. Incidents already present when V4 is first applied
+receive one `BASELINE` entry for their current state; earlier transitions
+cannot be reconstructed.
 
 Run the PostgreSQL integration test with `POSTGRES_TEST_URL`,
 `POSTGRES_TEST_USER`, and `POSTGRES_TEST_PASSWORD` set:

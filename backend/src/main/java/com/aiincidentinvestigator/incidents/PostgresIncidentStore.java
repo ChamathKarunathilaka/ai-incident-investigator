@@ -57,6 +57,21 @@ public class PostgresIncidentStore implements IncidentStore {
     }
 
     @Override
+    public List<IncidentHistoryEntry> history(UUID id) {
+        return jdbc.query("""
+            SELECT incident_id, revision, recorded_at, change_type, status, severity,
+                   description, evidence_count
+            FROM incident_app.incident_history WHERE incident_id = ? ORDER BY revision
+            """, (rs, row) -> new IncidentHistoryEntry(
+                rs.getObject("incident_id", UUID.class), rs.getLong("revision"),
+                instant(rs, "recorded_at"),
+                IncidentHistoryEntry.ChangeType.valueOf(rs.getString("change_type")),
+                Status.valueOf(rs.getString("status")),
+                Severity.valueOf(rs.getString("severity")), rs.getString("description"),
+                rs.getInt("evidence_count")), id);
+    }
+
+    @Override
     public Incident create(Key key, Incident incident) {
         return transaction.execute(status -> {
             var existing = active(key);
@@ -78,6 +93,7 @@ public class PostgresIncidentStore implements IncidentStore {
             if (inserted == 0) return active(key).orElseThrow(() ->
                     new IllegalStateException("Incident ID already exists for another detector key"));
             insertEvidence(incident);
+            appendHistory(incident, 0, IncidentHistoryEntry.ChangeType.CREATED);
             return incident;
         });
     }
@@ -95,6 +111,8 @@ public class PostgresIncidentStore implements IncidentStore {
             if (updated == 0) throw new IllegalArgumentException("Unknown or resolved incident");
             jdbc.update("DELETE FROM incident_app.incident_evidence WHERE incident_id = ?", incident.incidentId());
             insertEvidence(incident);
+            appendHistory(incident, currentRevision(incident.incidentId()),
+                    IncidentHistoryEntry.ChangeType.UPDATED);
         });
     }
 
@@ -115,10 +133,28 @@ public class PostgresIncidentStore implements IncidentStore {
                 SET status = 'RESOLVED', updated_at = ?, resolved_at = ?, revision = revision + 1
                 WHERE incident_id = ?
                 """, timestamp(now), timestamp(now), id);
-            return new Incident(id, old.detectedAt(), now, now, old.incidentType(), old.severity(),
+            var resolved = new Incident(id, old.detectedAt(), now, now, old.incidentType(), old.severity(),
                     old.affectedService(), old.downstreamService(), old.title(), old.description(),
                     Status.RESOLVED, old.evidence(), old.correlationId(), old.source());
+            appendHistory(resolved, currentRevision(id), IncidentHistoryEntry.ChangeType.RESOLVED);
+            return resolved;
         });
+    }
+
+    private long currentRevision(UUID id) {
+        return jdbc.queryForObject("SELECT revision FROM incident_app.incidents WHERE incident_id = ?",
+                Long.class, id);
+    }
+
+    private void appendHistory(Incident incident, long revision, IncidentHistoryEntry.ChangeType changeType) {
+        jdbc.update("""
+            INSERT INTO incident_app.incident_history
+                (incident_id, revision, recorded_at, change_type, status, severity,
+                 description, evidence_count)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, incident.incidentId(), revision, timestamp(incident.updatedAt()),
+                changeType.name(), incident.status().name(), incident.severity().name(),
+                incident.description(), incident.evidence().size());
     }
 
     private Incident mapIncident(ResultSet rs) throws SQLException {
