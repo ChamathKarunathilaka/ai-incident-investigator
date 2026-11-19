@@ -68,9 +68,9 @@ jobs:
           java-version: "21"
           cache: maven
           cache-dependency-path: backend/pom.xml
-      - name: Verify migration against PostgreSQL
+      - name: Verify migration and incident store against PostgreSQL
         working-directory: backend
-        run: mvn -B -q -Dtest=IncidentSchemaMigrationTest test
+        run: mvn -B -q -Dtest=IncidentSchemaMigrationTest,PostgresIncidentStoreTest test
 
   python-tests:
     name: Python tests (ai-service)

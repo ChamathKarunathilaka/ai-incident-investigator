@@ -2,9 +2,11 @@ package com.aiincidentinvestigator.incidents;
 
 import java.time.Instant;
 import java.util.*;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@Profile("!postgres")
 public class InMemoryIncidentStore implements IncidentStore {
     private final Map<UUID, Incident> incidents = new LinkedHashMap<>();
     private final Map<Incident.Key, UUID> active = new HashMap<>();

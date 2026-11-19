@@ -1,0 +1,96 @@
+package com.aiincidentinvestigator.incidents;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import static com.aiincidentinvestigator.incidents.Incident.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@SpringBootTest(properties = "incident-detection.enabled=false")
+@ActiveProfiles("postgres")
+@EnabledIfEnvironmentVariable(named = "POSTGRES_TEST_URL", matches = ".+")
+class PostgresIncidentStoreTest {
+    private static final Instant NOW = Instant.parse("2026-01-01T12:00:00Z");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> System.getenv("POSTGRES_TEST_URL"));
+        registry.add("spring.datasource.username", () -> System.getenv("POSTGRES_TEST_USER"));
+        registry.add("spring.datasource.password", () -> System.getenv("POSTGRES_TEST_PASSWORD"));
+    }
+
+    @Autowired IncidentStore store;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
+
+    @Test
+    void savesUpdatesAndResolvesIncidentAcrossStoreInstances() {
+        assertThat(store).isInstanceOf(PostgresIncidentStore.class);
+        var service = "order-" + UUID.randomUUID();
+        var key = new Key(Type.HIGH_ERROR_RATE, service, null);
+        var initial = incident(UUID.randomUUID(), service, List.of(evidence("first", 1)));
+        assertThat(store.create(key, initial)).isEqualTo(initial);
+
+        var separateInstance = new PostgresIncidentStore(jdbc, transactionManager);
+        assertThat(separateInstance.find(initial.incidentId())).contains(initial);
+        assertThat(separateInstance.active(key)).contains(initial);
+        assertThat(separateInstance.create(key, incident(UUID.randomUUID(), service, List.of())))
+                .isEqualTo(initial);
+
+        var updated = new Incident(initial.incidentId(), NOW, NOW.plusSeconds(10), null,
+                Type.HIGH_ERROR_RATE, Severity.CRITICAL, service, null, "Error rate",
+                "Updated", Status.OPEN, List.of(evidence("second", 2), evidence("third", 3)),
+                "corr", Source.PROMETHEUS);
+        store.update(updated);
+        assertThat(separateInstance.find(initial.incidentId())).contains(updated);
+        assertThat(jdbc.queryForObject("SELECT revision FROM incident_app.incidents WHERE incident_id = ?",
+                Long.class, initial.incidentId())).isEqualTo(1L);
+
+        var resolvedAt = NOW.plusSeconds(20);
+        var resolved = store.resolve(initial.incidentId(), resolvedAt);
+        assertThat(resolved.status()).isEqualTo(Status.RESOLVED);
+        assertThat(resolved.evidence()).containsExactlyElementsOf(updated.evidence());
+        assertThat(separateInstance.find(initial.incidentId())).contains(resolved);
+        assertThat(separateInstance.active(key)).isEmpty();
+        assertThat(store.resolve(initial.incidentId(), resolvedAt.plusSeconds(1))).isEqualTo(resolved);
+        assertThat(separateInstance.list()).contains(resolved);
+        assertThat(store.create(key, incident(UUID.randomUUID(), service, List.of())).status())
+                .isEqualTo(Status.OPEN);
+    }
+
+    @Test
+    void failedEvidenceInsertRollsBackIncident() {
+        var service = "payment-" + UUID.randomUUID();
+        var invalid = incident(UUID.randomUUID(), service, List.of(new Evidence(
+                NOW, "error_rate", 1, 0.5, 0, "invalid window", null, null)));
+        var key = new Key(Type.HIGH_ERROR_RATE, service, null);
+
+        assertThatThrownBy(() -> store.create(key, invalid))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(store.find(invalid.incidentId())).isEmpty();
+        assertThat(store.active(key)).isEmpty();
+    }
+
+    private static Incident incident(UUID id, String service, List<Evidence> evidence) {
+        return new Incident(id, NOW, NOW, null, Type.HIGH_ERROR_RATE, Severity.HIGH,
+                service, null, "Error rate", "Initial", Status.OPEN, evidence,
+                "corr", Source.PROMETHEUS);
+    }
+
+    private static Evidence evidence(String signal, double value) {
+        return new Evidence(NOW, signal, value, 0.5, 60, "Observed", UUID.randomUUID(), "corr");
+    }
+}
