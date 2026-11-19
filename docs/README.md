@@ -1,5 +1,8 @@
 # Project documentation
 
+[Day 1 persistence](day-1-persistence.md) documents the database schema,
+delivered improvements, verification results, backup/recovery, and limitations.
+
 The root README is the source of truth for the architecture and ten-step roadmap.
 [Architecture decisions](architecture.md) explain the foundations, simulator boundaries and the Kafka, Step 4 telemetry, Step 5 incident-detection, Step 6 ML root-cause, Step 7 AI investigation, Step 8 dashboard and Step 9 Docker/CI-CD architecture.
 
