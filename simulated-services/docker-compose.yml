@@ -232,7 +232,7 @@ services:
         condition: service_healthy
         required: false
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8081/api/health"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/api/ready"]
       interval: 5s
       timeout: 3s
       retries: 12

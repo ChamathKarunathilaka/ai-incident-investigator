@@ -42,6 +42,10 @@ uses `PostgresIncidentStore` to retain incidents and evidence across restarts.
 `web/WebConfig.java` (Step 8) grants CORS to the React dashboard's origin only
 (`app.cors.allowed-origins`, no wildcard) on `/api/**`. Health reports
 liveness, not readiness.
+`GET /api/ready` reports readiness: memory mode returns 200 without a database;
+PostgreSQL mode checks all persistence tables and returns 503 when unavailable.
+Database connection and socket waits are bounded to five seconds. Docker and
+Compose use this endpoint before allowing dependent services to start.
 
 ## PostgreSQL persistence (Day 1, steps 2 and 3)
 

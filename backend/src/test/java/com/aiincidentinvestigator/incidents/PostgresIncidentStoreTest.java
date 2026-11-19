@@ -35,9 +35,12 @@ class PostgresIncidentStoreTest {
     @Autowired IncidentStore store;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired com.aiincidentinvestigator.health.ReadinessController readiness;
 
     @Test
     void savesUpdatesAndResolvesIncidentAcrossStoreInstances() {
+        assertThat(readiness.ready().getStatusCode().value()).isEqualTo(200);
+        assertThat(readiness.ready().getBody().storage()).isEqualTo("postgres");
         assertThat(store).isInstanceOf(PostgresIncidentStore.class);
         var service = "order-" + UUID.randomUUID();
         var key = new Key(Type.HIGH_ERROR_RATE, service, null);
