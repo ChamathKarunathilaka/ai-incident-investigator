@@ -33,18 +33,20 @@ you run one or the other, not both at once - see
 [step-9-verification.md](step-9-verification.md) for exactly how the two are
 sequenced during verification.
 
-## Optional local PostgreSQL (Day 1, step 1)
+## Optional local PostgreSQL (Day 1)
 
 The `persistence` profile adds a PostgreSQL 17 service for local development.
-It is independent of the `full-stack` profile: the backend and AI service still
-use their existing in-memory stores at this step. Database schemas and application
-connections are implemented in later steps.
+The backend uses its in-memory store by default. To persist incidents, set
+`BACKEND_SPRING_PROFILES_ACTIVE=postgres` in `simulated-services/.env` and
+start both the `full-stack` and `persistence` profiles. Flyway migrates the
+schema during backend startup; the backend waits for PostgreSQL's health check.
+The AI service still keeps investigations in memory.
 
 From `simulated-services/`, copy `.env.example` to `.env` and replace
 `POSTGRES_PASSWORD` with a local password. Compose reads `.env` from this
 directory; Git ignores it. The database listens on `127.0.0.1:5432` by default,
 or the loopback port set by `POSTGRES_PORT`. Other containers on the same Compose
-network will eventually reach it as `postgres:5432`.
+network reach it as `postgres:5432`.
 
 ```powershell
 Copy-Item .env.example .env
@@ -54,6 +56,19 @@ docker compose --profile persistence ps postgres
 docker compose --profile persistence exec -T postgres psql -U ai_investigator -d ai_incident_investigator -Atc 'SELECT 1'
 docker compose --profile persistence stop postgres
 ```
+
+For the persistent full stack, set `BACKEND_SPRING_PROFILES_ACTIVE=postgres`
+in `.env`, then run from `simulated-services/`:
+
+```powershell
+docker compose --profile full-stack --profile persistence up -d --build
+docker compose --profile full-stack --profile persistence ps
+```
+
+Leave `BACKEND_SPRING_PROFILES_ACTIVE` empty to run the existing in-memory
+backend with `--profile full-stack` alone. The `POSTGRES_JDBC_URL` passed to
+the backend uses the Compose service name `postgres`; changing the host's
+`POSTGRES_PORT` does not change the container-to-container port 5432.
 
 The `postgres-data` named volume retains database files when the container is
 stopped or recreated. `docker compose down` also retains named volumes; using

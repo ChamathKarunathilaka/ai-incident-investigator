@@ -212,6 +212,10 @@ services:
     image: ai-investigator/backend:local
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      SPRING_PROFILES_ACTIVE: ${BACKEND_SPRING_PROFILES_ACTIVE:-}
+      POSTGRES_JDBC_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ai_incident_investigator}
+      POSTGRES_USER: ${POSTGRES_USER:-ai_investigator}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       # Service name, not host.docker.internal - the backend's own incident
       # detector polls Prometheus, and both now live on the same network.
       PROMETHEUS_URL: http://prometheus:9090
@@ -224,6 +228,9 @@ services:
         condition: service_healthy
       prometheus:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8081/api/health"]
       interval: 5s

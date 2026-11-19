@@ -161,6 +161,12 @@ jobs:
       - name: docker compose config (full-stack profile)
         working-directory: simulated-services
         run: docker compose --profile full-stack config --quiet
+      - name: docker compose config (persistent full stack)
+        working-directory: simulated-services
+        env:
+          BACKEND_SPRING_PROFILES_ACTIVE: postgres
+          POSTGRES_PASSWORD: ci_only_password
+        run: docker compose --profile full-stack --profile persistence config --quiet
 
   ci-result:
     name: CI result
