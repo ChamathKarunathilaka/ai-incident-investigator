@@ -16,6 +16,10 @@ public final class EventEnvelopeValidator {
 
     public static void validateKey(DomainEvent event, String key) {
         validate(event);
+        if ("incident-detector".equals(event.serviceName())
+                && ("IncidentDetected".equals(event.eventType()) || "IncidentResolved".equals(event.eventType()))
+                && event.entityId().equals(key)) return;
+        // Accept correlation-keyed historical lifecycle records during migration.
         if (!event.correlationId().equals(key)) {
             throw new InvalidEventException("Correlation key mismatch");
         }

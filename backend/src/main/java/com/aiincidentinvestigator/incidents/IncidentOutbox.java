@@ -26,7 +26,7 @@ final class IncidentOutbox {
                 INSERT INTO incident_app.incident_outbox
                     (event_id, incident_id, revision, event_type, message_key, payload)
                 VALUES (?, ?, ?, ?, ?, ?)
-                """, event.eventId(), incident.incidentId(), revision, eventType, correlation,
+                """, event.eventId(), incident.incidentId(), revision, eventType, incident.incidentId().toString(),
                     MAPPER.writeValueAsString(event));
         } catch (JsonProcessingException error) {
             throw new IllegalStateException("Cannot serialize incident lifecycle event", error);

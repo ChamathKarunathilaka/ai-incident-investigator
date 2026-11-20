@@ -63,6 +63,11 @@ public class BusinessEventListener {
         try {
             var assigned = consumer.assignment();
             if (assigned.isEmpty()) { window.unavailable(); return; }
+            String topic = assigned.iterator().next().topic();
+            // Local caught-up state cannot prove global progress when another
+            // detector owns some partitions. Fail closed for automatic resolution.
+            var partitions = consumer.partitionsFor(topic);
+            if (partitions == null || partitions.size() != assigned.size()) { window.unavailable(); return; }
             var ends = consumer.endOffsets(assigned, Duration.ofSeconds(2));
             for (var partition : assigned) {
                 if (consumer.position(partition) < ends.get(partition)) { window.unavailable(); return; }

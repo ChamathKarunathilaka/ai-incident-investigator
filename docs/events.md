@@ -147,6 +147,17 @@ business operations exactly-once. In-memory business state still resets on resta
 
 ## Consumption
 
+New lifecycle events use incident ID as the Kafka key. Correlation remains in
+the payload; consumers also accept historical correlation-keyed lifecycle
+records. Business events retain correlation keys. The outbox only dispatches
+an incident's earliest undelivered transition, so delayed creation cannot be
+overtaken by resolution. This is per-incident ordering, not a global total order.
+Rebalance assignment/revocation/loss clears backend caught-up confidence.
+Automatic resolution requires one detector to own all topic partitions and to
+confirm progress on them; split assignments fail closed. Shared inbox reads
+support detection across instances, but global resolution coordination remains
+future work.
+
 Event Observer uses a real @KafkaListener and logs EVENT_RECEIVED after
 deserialization and envelope/key validation. Logs include eventId, eventType,
 eventTimestamp, sourceService, entityId, correlationId, data, topic, partition

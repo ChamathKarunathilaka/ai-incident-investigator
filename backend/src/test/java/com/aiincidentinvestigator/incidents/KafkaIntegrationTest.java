@@ -50,7 +50,7 @@ class KafkaIntegrationTest {
         store.create(new Key(Type.PAYMENT_FAILURE,"payment-service",null),incident);
         publisher.publish("IncidentResolved",store.resolve(id,NOW.plusSeconds(1)));
         var json = ArgumentCaptor.forClass(String.class);
-        verify(kafka,times(2)).send(eq("incident-events"),eq("corr"),json.capture());
+        verify(kafka,times(2)).send(eq("incident-events"),eq(id.toString()),json.capture());
         var detected = mapper.readValue(json.getAllValues().get(0),DomainEvent.class);
         var resolved = mapper.readValue(json.getAllValues().get(1),DomainEvent.class);
         assertThat(detected.schemaVersion()).isEqualTo(1);
@@ -94,6 +94,8 @@ class KafkaIntegrationTest {
         when(idle.getListenerId()).thenReturn("incident-detector-0");
         doReturn(consumer).when(idle).getConsumer();
         when(consumer.assignment()).thenReturn(Set.of(partition));
+        when(consumer.partitionsFor("incident-events")).thenReturn(List.of(
+                new org.apache.kafka.common.PartitionInfo("incident-events", 0, null, null, null)));
         when(consumer.endOffsets(anySet(),any(java.time.Duration.class))).thenReturn(Map.of(partition,5L));
         when(consumer.position(partition)).thenReturn(4L);
         listener.idle(idle);
@@ -101,6 +103,11 @@ class KafkaIntegrationTest {
         when(consumer.position(partition)).thenReturn(5L);
         listener.idle(idle);
         assertThat(window.canResolve(NOW)).isTrue();
+        when(consumer.partitionsFor("incident-events")).thenReturn(List.of(
+                new org.apache.kafka.common.PartitionInfo("incident-events", 0, null, null, null),
+                new org.apache.kafka.common.PartitionInfo("incident-events", 1, null, null, null)));
+        listener.idle(idle);
+        assertThat(window.canResolve(NOW)).isFalse();
         when(consumer.endOffsets(anySet(),any(java.time.Duration.class))).thenThrow(new IllegalStateException("offline"));
         listener.idle(idle);
         assertThat(window.canResolve(NOW)).isFalse();

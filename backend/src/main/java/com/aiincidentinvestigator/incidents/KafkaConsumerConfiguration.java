@@ -12,6 +12,21 @@ import org.springframework.util.backoff.FixedBackOff;
 
 @Configuration
 public class KafkaConsumerConfiguration {
+    @Bean org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory<Object, Object> kafkaListenerContainerFactory(
+            org.springframework.boot.autoconfigure.kafka.ConcurrentKafkaListenerContainerFactoryConfigurer configurer,
+            org.springframework.kafka.core.ConsumerFactory<Object, Object> consumerFactory,
+            BusinessEventWindow window) {
+        var factory = new org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory<Object, Object>();
+        configurer.configure(factory, consumerFactory);
+        factory.getContainerProperties().setConsumerRebalanceListener(
+                new org.springframework.kafka.listener.ConsumerAwareRebalanceListener() {
+                    @Override public void onPartitionsRevoked(java.util.Collection<TopicPartition> partitions) { window.unavailable(); }
+                    @Override public void onPartitionsAssigned(java.util.Collection<TopicPartition> partitions) { window.unavailable(); }
+                    @Override public void onPartitionsLost(java.util.Collection<TopicPartition> partitions) { window.unavailable(); }
+                });
+        return factory;
+    }
+
     @Bean DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> kafka,
             @Value("${events.dlt-topic:incident-events.detector-dlt}") String topic,
             @Value("${events.retry-delay-ms:1000}") long delay,

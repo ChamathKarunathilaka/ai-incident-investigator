@@ -37,4 +37,10 @@ class EventEnvelopeValidatorTest {
         assertThatThrownBy(() -> EventEnvelopeValidator.validateKey(event, "other"))
                 .isInstanceOf(InvalidEventException.class);
     }
+
+    @Test void lifecycleAllowsEntityRoutingAndHistoricalCorrelationRouting() {
+        var event = event("IncidentDetected", "incident-detector", "corr");
+        assertThatCode(() -> EventEnvelopeValidator.validateKey(event, event.entityId())).doesNotThrowAnyException();
+        assertThatCode(() -> EventEnvelopeValidator.validateKey(event, "corr")).doesNotThrowAnyException();
+    }
 }

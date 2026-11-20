@@ -16,6 +16,14 @@ import org.springframework.kafka.support.serializer.JsonSerializer;
 import static org.assertj.core.api.Assertions.*;
 
 class EventListenerTest {
+    @Test void acceptsLifecycleEntityKeyAndKeepsCorrelationMetadata() {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var event = new DomainEvent(1, UUID.randomUUID(), "IncidentResolved", Instant.now(),
+                    "original-request", "incident-detector", "incident-id", Map.of());
+            assertThatCode(() -> new EventListener(factory.getValidator()).receive(new ConsumerRecord<>(
+                    "incident-events", 0, 0, "incident-id", event))).doesNotThrowAnyException();
+        }
+    }
     @Test void invalidCorrelationIsClassifiedAsPermanent() {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var listener = new EventListener(factory.getValidator());

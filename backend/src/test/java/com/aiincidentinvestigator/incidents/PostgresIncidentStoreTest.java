@@ -155,6 +155,35 @@ class PostgresIncidentStoreTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void laterLifecycleTransitionCannotOvertakeEarlierPendingEvent() {
+        jdbc.update("UPDATE incident_app.incident_outbox SET delivered_at = CURRENT_TIMESTAMP WHERE delivered_at IS NULL");
+        var incident = incident(UUID.randomUUID(), "ordered-" + UUID.randomUUID(), List.of());
+        store.create(new Key(Type.HIGH_ERROR_RATE, incident.affectedService(), null), incident);
+        store.resolve(incident.incidentId(), NOW.plusSeconds(1));
+        jdbc.update("UPDATE incident_app.incident_outbox SET next_attempt_at = CURRENT_TIMESTAMP + interval '1 hour' "
+                + "WHERE incident_id = ? AND event_type = 'IncidentDetected'", incident.incidentId());
+        org.springframework.kafka.core.KafkaTemplate<String, String> kafka = org.mockito.Mockito.mock(
+                org.springframework.kafka.core.KafkaTemplate.class);
+        var worker = new OutboxDispatcher(jdbc, transactionManager, kafka, "incident-events", false);
+        assertThat(worker.dispatchOne()).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(kafka);
+        jdbc.update("UPDATE incident_app.incident_outbox SET next_attempt_at = CURRENT_TIMESTAMP WHERE incident_id = ?",
+                incident.incidentId());
+        org.mockito.Mockito.when(kafka.send(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(java.util.concurrent.CompletableFuture.completedFuture(null));
+        assertThat(worker.dispatchOne()).isTrue();
+        assertThat(worker.dispatchOne()).isTrue();
+        var payload = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(kafka, org.mockito.Mockito.times(2)).send(
+                org.mockito.ArgumentMatchers.eq("incident-events"), org.mockito.ArgumentMatchers.eq(incident.incidentId().toString()),
+                payload.capture());
+        assertThat(payload.getAllValues().getFirst()).contains("IncidentDetected");
+        assertThat(payload.getAllValues().getLast()).contains("IncidentResolved");
+    }
+
+    @Test
     void failedEvidenceInsertRollsBackIncident() {
         var service = "payment-" + UUID.randomUUID();
         var invalid = incident(UUID.randomUUID(), service, List.of(new Evidence(

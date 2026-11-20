@@ -31,7 +31,10 @@ public class EventListener {
     public void receive(ConsumerRecord<String, DomainEvent> record) {
         DomainEvent event = record.value();
         if (event == null || !validator.validate(event).isEmpty()
-                || !event.correlationId().equals(record.key())) {
+                || !(event.correlationId().equals(record.key())
+                    || ("incident-detector".equals(event.serviceName())
+                        && ("IncidentDetected".equals(event.eventType()) || "IncidentResolved".equals(event.eventType()))
+                        && event.entityId().equals(record.key())))) {
             throw new InvalidEventException("Invalid event envelope or correlation key");
         }
         log.atInfo().addKeyValue("operation", "EVENT_RECEIVED")

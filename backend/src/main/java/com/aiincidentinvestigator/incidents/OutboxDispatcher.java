@@ -38,9 +38,12 @@ public class OutboxDispatcher {
     public boolean dispatchOne() {
         return Boolean.TRUE.equals(transaction.execute(status -> {
             var rows = jdbc.query("""
-                SELECT event_id, message_key, payload FROM incident_app.incident_outbox
-                WHERE delivered_at IS NULL AND next_attempt_at <= CURRENT_TIMESTAMP
-                ORDER BY sequence_id LIMIT 1 FOR UPDATE SKIP LOCKED
+                SELECT o.event_id, o.message_key, o.payload FROM incident_app.incident_outbox o
+                WHERE o.delivered_at IS NULL AND o.next_attempt_at <= CURRENT_TIMESTAMP
+                  AND NOT EXISTS (SELECT 1 FROM incident_app.incident_outbox previous
+                      WHERE previous.incident_id = o.incident_id AND previous.delivered_at IS NULL
+                        AND previous.sequence_id < o.sequence_id)
+                ORDER BY o.sequence_id LIMIT 1 FOR UPDATE OF o SKIP LOCKED
                 """, (rs, row) -> new Pending(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3)));
             if (rows.isEmpty()) return false;
             var pending = rows.getFirst();
