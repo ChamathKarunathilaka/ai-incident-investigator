@@ -12,6 +12,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class BusinessEventListener {
+    private ReliabilityMetrics metrics;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setReliabilityMetrics(ReliabilityMetrics metrics) { this.metrics = metrics; }
     private final ObjectMapper mapper;
     private final BusinessEventWindow window;
     public BusinessEventListener(ObjectMapper mapper, BusinessEventWindow window) {
@@ -35,12 +38,14 @@ public class BusinessEventListener {
             EventEnvelopeValidator.validateKey(event, record.key());
             window.accept(event, record.topic(), record.partition(), record.offset());
         } catch (InvalidEventException error) {
+            if (metrics != null) metrics.record(ReliabilityMetrics.Outcome.REJECTED);
             LoggerFactory.getLogger(getClass()).atWarn().addKeyValue("operation", "EVENT_REJECTED")
                     .addKeyValue("topic", record.topic()).addKeyValue("partition", record.partition())
                     .addKeyValue("offset", record.offset()).setCause(error).log("Invalid business event rejected");
             window.unavailable();
             throw error;
         } catch (RuntimeException error) {
+            if (metrics != null) metrics.record(ReliabilityMetrics.Outcome.PROCESSING_FAILED);
             window.unavailable();
             throw error;
         }

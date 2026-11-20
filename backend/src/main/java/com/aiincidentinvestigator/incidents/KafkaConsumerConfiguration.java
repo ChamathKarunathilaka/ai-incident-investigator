@@ -12,6 +12,9 @@ import org.springframework.util.backoff.FixedBackOff;
 
 @Configuration
 public class KafkaConsumerConfiguration {
+    private ReliabilityMetrics metrics;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setReliabilityMetrics(ReliabilityMetrics metrics) { this.metrics = metrics; }
     @Bean org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory<Object, Object> kafkaListenerContainerFactory(
             org.springframework.boot.autoconfigure.kafka.ConcurrentKafkaListenerContainerFactoryConfigurer configurer,
             org.springframework.kafka.core.ConsumerFactory<Object, Object> consumerFactory,
@@ -37,6 +40,17 @@ public class KafkaConsumerConfiguration {
         recoverer.setWaitForSendResultTimeout(Duration.ofSeconds(10));
         var handler = new DefaultErrorHandler(recoverer, new FixedBackOff(delay, retries));
         handler.addNotRetryableExceptions(InvalidEventException.class);
+        handler.setRetryListeners(new org.springframework.kafka.listener.RetryListener() {
+            @Override public void failedDelivery(org.apache.kafka.clients.consumer.ConsumerRecord<?, ?> record,
+                    Exception error, int attempt) { }
+            @Override public void recovered(org.apache.kafka.clients.consumer.ConsumerRecord<?, ?> record, Exception error) {
+                if (metrics != null) metrics.record(ReliabilityMetrics.Outcome.RECOVERED);
+            }
+            @Override public void recoveryFailed(org.apache.kafka.clients.consumer.ConsumerRecord<?, ?> record,
+                    Exception original, Exception failure) {
+                if (metrics != null) metrics.record(ReliabilityMetrics.Outcome.RECOVERY_FAILED);
+            }
+        });
         return handler;
     }
 }

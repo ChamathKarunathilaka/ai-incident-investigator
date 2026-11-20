@@ -34,12 +34,13 @@ public class PostgresBusinessEventWindow extends BusinessEventWindow {
         if (type(event) == null || event.timestamp().isAfter(now)
                 || !event.timestamp().isAfter(now.minusSeconds(config.windowSeconds()))) return;
         try {
-            jdbc.update("""
+            int inserted = jdbc.update("""
                 INSERT INTO incident_app.business_event_inbox
                     (event_id, event_type, observed_at, topic, partition_id, offset_id, payload)
                 VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
                 """, event.eventId(), type(event).name(), Timestamp.from(event.timestamp()),
                     topic, partition, offset, mapper.writeValueAsString(event));
+            outcome(inserted == 1 ? ReliabilityMetrics.Outcome.ACCEPTED : ReliabilityMetrics.Outcome.DUPLICATE);
         } catch (JsonProcessingException error) {
             throw new IllegalStateException("Cannot serialize validated event", error);
         }

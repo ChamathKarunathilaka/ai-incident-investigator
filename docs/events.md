@@ -180,6 +180,19 @@ not proof of broker connectivity.
 
 ## Configuration
 
+### Reliability metrics
+
+The backend exposes `/actuator/prometheus`, scraped by the additive
+`incident-backend` Prometheus job. `investigator_events_total{outcome=...}`
+counts accepted, duplicate, rejected, processing_failed, delivered, unconfirmed,
+recovered, and recovery_failed outcomes. These are process-local counters and
+attempts can be counted again after redelivery. Outbox pending count and oldest
+pending age are live database gauges: `investigator_outbox_pending` and
+`investigator_outbox_oldest_seconds`. Database failures produce NaN instead of
+a misleading zero. No event, entity, or correlation IDs are metric labels.
+Inspect backlog age during broker outages and recovery failures during DLT
+outages. Readiness also checks the inbox and outbox schema.
+
 ### Day 2: validation and failure classification
 
 In the `postgres` profile, `PostgresBusinessEventWindow` persists accepted

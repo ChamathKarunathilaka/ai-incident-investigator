@@ -9,6 +9,10 @@ import static com.aiincidentinvestigator.incidents.Incident.Type;
 @Component
 @Profile("!postgres")
 public class BusinessEventWindow {
+    private ReliabilityMetrics metrics;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setReliabilityMetrics(ReliabilityMetrics metrics) { this.metrics = metrics; }
+    protected void outcome(ReliabilityMetrics.Outcome outcome) { if (metrics != null) metrics.record(outcome); }
     private final DetectionProperties config;
     private final Clock clock;
     private final Map<UUID, DomainEvent> events = new LinkedHashMap<>();
@@ -22,7 +26,8 @@ public class BusinessEventWindow {
         Instant now = clock.instant();
         prune(now);
         if (event.timestamp().isAfter(now) || !event.timestamp().isAfter(now.minusSeconds(config.windowSeconds()))) return;
-        if (type(event) != null) events.putIfAbsent(event.eventId(), event);
+        if (type(event) != null) outcome(events.putIfAbsent(event.eventId(), event) == null
+                ? ReliabilityMetrics.Outcome.ACCEPTED : ReliabilityMetrics.Outcome.DUPLICATE);
     }
     public void accept(DomainEvent event, String topic, int partition, long offset) { accept(event); }
     protected static Type type(DomainEvent event) {

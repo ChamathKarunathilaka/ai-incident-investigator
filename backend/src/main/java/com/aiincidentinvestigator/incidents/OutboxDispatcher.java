@@ -15,6 +15,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 @Profile("postgres")
 public class OutboxDispatcher {
+    private ReliabilityMetrics metrics;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setReliabilityMetrics(ReliabilityMetrics metrics) { this.metrics = metrics; }
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final KafkaTemplate<String, String> kafka;
@@ -53,6 +56,7 @@ public class OutboxDispatcher {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("Outbox delivery interrupted", error);
             } catch (Exception error) {
+                if (metrics != null) metrics.record(ReliabilityMetrics.Outcome.UNCONFIRMED);
                 jdbc.update("""
                     UPDATE incident_app.incident_outbox SET attempts = attempts + 1,
                         next_attempt_at = CURRENT_TIMESTAMP + interval '5 seconds'
@@ -67,6 +71,7 @@ public class OutboxDispatcher {
                 UPDATE incident_app.incident_outbox SET delivered_at = CURRENT_TIMESTAMP,
                     attempts = attempts + 1 WHERE event_id = ?
                 """, pending.id());
+            if (metrics != null) metrics.record(ReliabilityMetrics.Outcome.DELIVERED);
             return true;
         }));
     }

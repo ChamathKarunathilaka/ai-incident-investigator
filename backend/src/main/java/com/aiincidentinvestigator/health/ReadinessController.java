@@ -22,7 +22,8 @@ public class ReadinessController {
             // LIMIT 0 checks schema availability without scanning stored data.
             jdbc.execute("SELECT 1 FROM incident_app.incidents, incident_app.incident_evidence, "
                     + "incident_app.incident_history, incident_app.investigation_results, "
-                    + "incident_app.prediction_snapshots LIMIT 0");
+                    + "incident_app.prediction_snapshots, incident_app.business_event_inbox, "
+                    + "incident_app.incident_outbox LIMIT 0");
             return ResponseEntity.ok(new ReadinessResponse("UP", "postgres"));
         } catch (RuntimeException error) {
             // Do not expose connection strings, credentials, or driver error text.
