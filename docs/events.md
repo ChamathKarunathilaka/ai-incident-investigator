@@ -180,6 +180,9 @@ not proof of broker connectivity.
 
 ## Configuration
 
+[Dead-letter recovery](kafka-recovery.md) documents explicit inspection and
+single-record replay, preserved event identities and timestamp limitations.
+
 ### Reliability metrics
 
 The backend exposes `/actuator/prometheus`, scraped by the additive
