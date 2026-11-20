@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface IncidentStore {
+    default boolean lifecycleEventsEnqueued() { return false; }
     List<Incident> list();
     Optional<Incident> find(UUID id);
     Optional<Incident> active(Incident.Key key);

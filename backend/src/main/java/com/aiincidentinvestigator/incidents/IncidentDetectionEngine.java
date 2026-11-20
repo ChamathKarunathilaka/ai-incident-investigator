@@ -44,7 +44,10 @@ public class IncidentDetectionEngine {
         Instant now = clock.instant();
         var existing = store.active(decision.key());
         if (!decision.abnormal()) {
-            existing.ifPresent(incident -> publisher.publish("IncidentResolved", store.resolve(incident.incidentId(), now)));
+            existing.ifPresent(incident -> {
+                var resolved = store.resolve(incident.incidentId(), now);
+                if (!store.lifecycleEventsEnqueued()) publisher.publish("IncidentResolved", resolved);
+            });
             return;
         }
         Incident old = existing.orElse(null);
@@ -54,8 +57,9 @@ public class IncidentDetectionEngine {
                 decision.key().type().name().replace('_', ' ') + ": " + decision.key().service(),
                 decision.description(), Status.OPEN, decision.evidence(), decision.correlationId(), decision.source());
         if (old == null) {
-            store.create(decision.key(), incident);
-            publisher.publish("IncidentDetected", incident);
+            var stored = store.create(decision.key(), incident);
+            if (!store.lifecycleEventsEnqueued() && stored.incidentId().equals(incident.incidentId()))
+                publisher.publish("IncidentDetected", stored);
         } else store.update(incident);
     }
 }

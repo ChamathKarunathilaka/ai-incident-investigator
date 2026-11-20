@@ -99,9 +99,27 @@ class PostgresIncidentStoreTest {
                 .containsExactly(0L, 1L, 2L);
         assertThat(separateInstance.active(key)).isEmpty();
         assertThat(store.resolve(initial.incidentId(), resolvedAt.plusSeconds(1))).isEqualTo(resolved);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM incident_app.incident_outbox WHERE incident_id = ?",
+                Long.class, initial.incidentId())).isEqualTo(2L);
         assertThat(separateInstance.list()).contains(resolved);
         assertThat(store.create(key, incident(UUID.randomUUID(), service, List.of())).status())
                 .isEqualTo(Status.OPEN);
+    }
+
+    @Test
+    void outerTransactionRollbackRemovesIncidentAndOutbox() {
+        var service = "rollback-" + UUID.randomUUID();
+        var incident = incident(UUID.randomUUID(), service, List.of());
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            store.create(new Key(Type.HIGH_ERROR_RATE, service, null), incident);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM incident_app.incident_outbox WHERE incident_id = ?",
+                    Long.class, incident.incidentId())).isEqualTo(1L);
+            throw new IllegalStateException("Simulated failure before commit");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(store.find(incident.incidentId())).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM incident_app.incident_outbox WHERE incident_id = ?",
+                Long.class, incident.incidentId())).isZero();
     }
 
     @Test
@@ -115,6 +133,8 @@ class PostgresIncidentStoreTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(store.find(invalid.incidentId())).isEmpty();
         assertThat(store.active(key)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM incident_app.incident_outbox WHERE incident_id = ?",
+                Long.class, invalid.incidentId())).isZero();
     }
 
     private static Incident incident(UUID id, String service, List<Evidence> evidence) {

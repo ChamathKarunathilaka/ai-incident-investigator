@@ -21,6 +21,7 @@ import static com.aiincidentinvestigator.incidents.Incident.*;
 @Repository
 @Profile("postgres")
 public class PostgresIncidentStore implements IncidentStore {
+    @Override public boolean lifecycleEventsEnqueued() { return true; }
     private static final String INCIDENT_COLUMNS = """
         incident_id, detected_at, updated_at, resolved_at, incident_type,
         severity, affected_service, downstream_service, title, description,
@@ -94,6 +95,7 @@ public class PostgresIncidentStore implements IncidentStore {
                     new IllegalStateException("Incident ID already exists for another detector key"));
             insertEvidence(incident);
             appendHistory(incident, 0, IncidentHistoryEntry.ChangeType.CREATED);
+            IncidentOutbox.enqueue(jdbc, incident, 0, "IncidentDetected");
             return incident;
         });
     }
@@ -137,6 +139,7 @@ public class PostgresIncidentStore implements IncidentStore {
                     old.affectedService(), old.downstreamService(), old.title(), old.description(),
                     Status.RESOLVED, old.evidence(), old.correlationId(), old.source());
             appendHistory(resolved, currentRevision(id), IncidentHistoryEntry.ChangeType.RESOLVED);
+            IncidentOutbox.enqueue(jdbc, resolved, currentRevision(id), "IncidentResolved");
             return resolved;
         });
     }

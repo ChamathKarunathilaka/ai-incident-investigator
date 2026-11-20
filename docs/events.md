@@ -101,6 +101,15 @@ Expected business sequences:
 
 ## Publication and outage behavior
 
+In PostgreSQL mode, the backend now writes `IncidentDetected` and
+`IncidentResolved` notifications to `incident_app.incident_outbox` in the same
+transaction as incident state and history. Each transition has a stable event
+ID and revision. Duplicate create/resolution calls do not enqueue another
+transition. The detection engine uses the stored incident returned by create.
+The asynchronous memory-mode publisher is bypassed in PostgreSQL mode; a
+separate delivery worker is required to dispatch pending rows. Simulator
+publication described below remains best effort.
+
 Each producer has a small local EventPublisher reused by its business actions.
 The envelope/publisher code is intentionally duplicated across three independent
 projects; there is no shared build dependency. Keep envelope changes consistent
