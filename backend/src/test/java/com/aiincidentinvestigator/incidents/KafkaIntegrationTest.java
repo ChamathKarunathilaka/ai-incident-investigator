@@ -30,9 +30,11 @@ class KafkaIntegrationTest {
     @Test void nullPayloadAndJsonNullAreRejectedWithoutEnteringWindow() {
         var window = mock(BusinessEventWindow.class);
         var listener = new BusinessEventListener(mapper, window);
-        listener.receive(new ConsumerRecord<>("incident-events", 0, 0, "corr", null));
-        listener.receive(new ConsumerRecord<>("incident-events", 0, 1, "corr", "null"));
-        verifyNoInteractions(window);
+        assertThatThrownBy(() -> listener.receive(new ConsumerRecord<>("incident-events", 0, 0, "corr", null)))
+                .isInstanceOf(InvalidEventException.class);
+        assertThatThrownBy(() -> listener.receive(new ConsumerRecord<>("incident-events", 0, 1, "corr", "null")))
+                .isInstanceOf(InvalidEventException.class);
+        verify(window, never()).accept(any(), anyString(), anyInt(), anyLong());
     }
     ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     @Test @SuppressWarnings("unchecked")
@@ -64,8 +66,10 @@ class KafkaIntegrationTest {
         var listener = new BusinessEventListener(mapper,window);
         var event = event("PaymentFailed","payment-service","corr");
         listener.receive(new ConsumerRecord<>("incident-events",0,0,"corr",mapper.writeValueAsString(event)));
-        listener.receive(new ConsumerRecord<>("incident-events",0,1,"bad",mapper.writeValueAsString(event)));
-        listener.receive(new ConsumerRecord<>("incident-events",0,2,"corr","invalid json"));
+        assertThatThrownBy(() -> listener.receive(new ConsumerRecord<>("incident-events",0,1,"bad",mapper.writeValueAsString(event))))
+                .isInstanceOf(InvalidEventException.class);
+        assertThatThrownBy(() -> listener.receive(new ConsumerRecord<>("incident-events",0,2,"corr","invalid json")))
+                .isInstanceOf(InvalidEventException.class);
         listener.receive(new ConsumerRecord<>("incident-events",0,3,"corr",mapper.writeValueAsString(event("IncidentDetected","incident-detector","corr"))));
         assertThat(window.events(Type.PAYMENT_FAILURE,NOW)).containsExactly(event);
     }

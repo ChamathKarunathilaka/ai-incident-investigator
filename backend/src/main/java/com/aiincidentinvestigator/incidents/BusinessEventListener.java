@@ -20,7 +20,13 @@ public class BusinessEventListener {
     @KafkaListener(id = "incident-detector", groupId = "${spring.kafka.consumer.group-id}", topics = "${events.topic}",
             autoStartup = "${incident-detection.enabled}", batch = "true")
     public void receiveBatch(java.util.List<ConsumerRecord<String, String>> records, Consumer<String, String> consumer) {
-        records.forEach(this::receive);
+        for (int i = 0; i < records.size(); i++) {
+            try { receive(records.get(i)); }
+            catch (RuntimeException error) {
+                throw new org.springframework.kafka.listener.BatchListenerFailedException(
+                        "Event processing failed", error, i);
+            }
+        }
         confirmProgress(consumer);
     }
     public void receive(ConsumerRecord<String, String> record) {
@@ -31,7 +37,9 @@ public class BusinessEventListener {
         } catch (InvalidEventException error) {
             LoggerFactory.getLogger(getClass()).atWarn().addKeyValue("operation", "EVENT_REJECTED")
                     .addKeyValue("topic", record.topic()).addKeyValue("partition", record.partition())
-                    .addKeyValue("offset", record.offset()).setCause(error).log("Invalid business event skipped");
+                    .addKeyValue("offset", record.offset()).setCause(error).log("Invalid business event rejected");
+            window.unavailable();
+            throw error;
         } catch (RuntimeException error) {
             window.unavailable();
             throw error;

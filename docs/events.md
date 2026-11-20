@@ -108,9 +108,9 @@ with this contract and the observer DTO.
 
 Spring Boot 3.5.16 manages Spring Kafka 3.3.16 and Kafka clients 3.9.2. No
 dependency versions were overridden. Spring's JsonSerializer writes JSON without
-Java type headers. The observer's JsonDeserializer targets its own envelope class
-and ignores producer Java class headers. No manual JSON string parsing is used
-by the Java producers or consumer.
+Java type headers. The observer now receives raw strings and decodes its own
+envelope class with Jackson, so dead-letter recovery can retain the original
+payload even when JSON parsing fails. Producer Java class headers are not used.
 
 HTTP threads enqueue events to a single-worker executor with capacity 100.
 Queue saturation logs EVENT_PUBLISH_FAILED; work is not run on the caller thread.
@@ -140,10 +140,15 @@ and offset. No incident detection, inference or aggregation is performed.
 Automatic offset commits are disabled; record acknowledgments commit after
 listener processing. Redelivery is possible. The observer does not deduplicate.
 
-Malformed JSON and invalid envelopes are logged as EVENT_REJECTED and skipped
-without repeated application retries. There is no dead-letter topic in this step.
-The log records topic/partition/offset to locate the rejected record. A malformed
-record may have no trustworthy correlation ID. Broker disconnect/reconnect
+Permanent validation failures go directly to the consumer-specific DLT.
+Other failures get two retries, one second apart, before DLT recovery. Configure
+`KAFKA_RETRY_ATTEMPTS`, `KAFKA_RETRY_DELAY_MS`, and `KAFKA_DLT_TOPIC` per service.
+Compose provisions three-partition `incident-events.detector-dlt` and
+`incident-events.observer-dlt`. DLT publication must be acknowledged; a failed
+publication throws and leaves the source record eligible for redelivery.
+DLT headers retain source coordinates and exception metadata. Backend batch
+failures identify the failed record index so later records are not skipped.
+A malformed record may have no trustworthy correlation ID. Broker disconnect/reconnect
 messages come from the Kafka client. /actuator/health reports process liveness,
 not proof of broker connectivity.
 
@@ -171,12 +176,11 @@ than malformed envelopes.
 
 Both consumers identify permanent envelope failures with `InvalidEventException`.
 The backend also classifies malformed JSON and null payloads as permanent input
-failures. It currently logs and skips these records, preserving the existing
-behavior; dead-letter recovery is a later Day 2 improvement. Unexpected runtime
+failures. These propagate for dead-letter recovery. Unexpected runtime
 processing failures propagate from the listener to the container, and invalidate
 the detector's caught-up confidence. They are not logged as invalid input.
-The Event Observer still uses its existing zero-retry log-and-skip error handler;
-this change alone does not add retries, durable intake, or delivery guarantees.
+The consumers use Spring Kafka `DefaultErrorHandler` and
+`DeadLetterPublishingRecoverer`; broker integration tests are a later Day 2 gate.
 
 Teaching example: a malformed payment event will fail again on every retry;
 a database outage may disappear after recovery. Distinguishing those failures
