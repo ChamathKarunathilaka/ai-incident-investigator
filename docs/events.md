@@ -149,6 +149,36 @@ not proof of broker connectivity.
 
 ## Configuration
 
+### Day 2: validation and failure classification
+
+The backend's `EventEnvelopeValidator` checks schema version 1, event ID,
+timestamp, nonblank event type/service/entity, nonnull data, and a correlation
+ID matching `[A-Za-z0-9._:-]{1,128}`. Kafka keys must match correlation IDs.
+The Event Observer applies the same envelope rules through Bean Validation.
+Unknown nonblank event types remain valid; detector routing ignores events it
+does not use. Old and future timestamps remain window-policy decisions rather
+than malformed envelopes.
+
+Both consumers identify permanent envelope failures with `InvalidEventException`.
+The backend also classifies malformed JSON and null payloads as permanent input
+failures. It currently logs and skips these records, preserving the existing
+behavior; dead-letter recovery is a later Day 2 improvement. Unexpected runtime
+processing failures propagate from the listener to the container, and invalidate
+the detector's caught-up confidence. They are not logged as invalid input.
+The Event Observer still uses its existing zero-retry log-and-skip error handler;
+this change alone does not add retries, durable intake, or delivery guarantees.
+
+Teaching example: a malformed payment event will fail again on every retry;
+a database outage may disappear after recovery. Distinguishing those failures
+lets later retry policies avoid wasting attempts on data that cannot succeed.
+Typed failures improve diagnosis but require an explicit recovery policy.
+
+Interview question: why not catch every exception and return? Returning normally
+can let the consumer advance offsets even though processing failed. Propagating
+unexpected failures allows the listener container to apply its error policy.
+Practice: which failure should be retried, an unsupported schema version or a
+temporary database connection failure, and why?
+
 | Variable | Applies to | Default |
 | --- | --- | --- |
 | KAFKA_BOOTSTRAP_SERVERS | Three producers and observer | localhost:9092 |

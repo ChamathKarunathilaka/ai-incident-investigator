@@ -19,7 +19,7 @@ public class EventListener {
         DomainEvent event = record.value();
         if (event == null || !validator.validate(event).isEmpty()
                 || !event.correlationId().equals(record.key())) {
-            throw new IllegalArgumentException("Invalid event envelope or correlation key");
+            throw new InvalidEventException("Invalid event envelope or correlation key");
         }
         log.atInfo().addKeyValue("operation", "EVENT_RECEIVED")
                 .addKeyValue("eventId", event.eventId()).addKeyValue("eventType", event.eventType())

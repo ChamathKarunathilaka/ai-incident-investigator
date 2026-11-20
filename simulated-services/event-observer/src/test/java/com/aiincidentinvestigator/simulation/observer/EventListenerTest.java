@@ -16,6 +16,16 @@ import org.springframework.kafka.support.serializer.JsonSerializer;
 import static org.assertj.core.api.Assertions.*;
 
 class EventListenerTest {
+    @Test void invalidCorrelationIsClassifiedAsPermanent() {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var listener = new EventListener(factory.getValidator());
+            var event = new DomainEvent(1, UUID.randomUUID(), "PaymentFailed", Instant.now(),
+                    "invalid key", "payment-service", "id", Map.of());
+            assertThatThrownBy(() -> listener.receive(new ConsumerRecord<>(
+                    "incident-events", 0, 0, "invalid key", event)))
+                    .isInstanceOf(InvalidEventException.class);
+        }
+    }
     @Test
     void deserializesEnvelopeWithoutProducerJavaClassHeadersAndLogsCorrelation() {
         var event = new DomainEvent(1, UUID.randomUUID(), "OrderCompleted", Instant.now(),

@@ -15,6 +15,25 @@ import static com.aiincidentinvestigator.incidents.Incident.*;
 import static com.aiincidentinvestigator.incidents.Fixtures.*;
 
 class KafkaIntegrationTest {
+    @Test void unexpectedProcessingFailureEscapesInsteadOfBeingSkipped() throws Exception {
+        var window = mock(BusinessEventWindow.class);
+        var event = event("PaymentFailed", "payment-service", "corr");
+        var failure = new IllegalStateException("storage unavailable");
+        doThrow(failure).when(window).accept(any());
+        var listener = new BusinessEventListener(mapper, window);
+        assertThatThrownBy(() -> listener.receive(new ConsumerRecord<>(
+                "incident-events", 0, 0, "corr", mapper.writeValueAsString(event))))
+                .isSameAs(failure);
+        verify(window).unavailable();
+    }
+
+    @Test void nullPayloadAndJsonNullAreRejectedWithoutEnteringWindow() {
+        var window = mock(BusinessEventWindow.class);
+        var listener = new BusinessEventListener(mapper, window);
+        listener.receive(new ConsumerRecord<>("incident-events", 0, 0, "corr", null));
+        listener.receive(new ConsumerRecord<>("incident-events", 0, 1, "corr", "null"));
+        verifyNoInteractions(window);
+    }
     ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     @Test @SuppressWarnings("unchecked")
     void lifecycleEnvelopeContainsStableEntityAndCorrectCorrelation() throws Exception {

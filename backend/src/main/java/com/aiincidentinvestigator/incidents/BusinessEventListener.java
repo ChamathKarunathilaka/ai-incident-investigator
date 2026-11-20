@@ -1,6 +1,7 @@
 package com.aiincidentinvestigator.incidents;
 
 import java.time.Duration;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.*;
 import org.slf4j.LoggerFactory;
@@ -24,13 +25,24 @@ public class BusinessEventListener {
     }
     public void receive(ConsumerRecord<String, String> record) {
         try {
-            var event = mapper.readValue(record.value(), DomainEvent.class);
-            if (event.correlationId() == null || !event.correlationId().equals(record.key()))
-                throw new IllegalArgumentException("Correlation key mismatch");
+            DomainEvent event = decode(record.value());
+            EventEnvelopeValidator.validateKey(event, record.key());
             window.accept(event);
-        } catch (Exception error) {
-            LoggerFactory.getLogger(getClass()).atWarn().addKeyValue("partition", record.partition())
+        } catch (InvalidEventException error) {
+            LoggerFactory.getLogger(getClass()).atWarn().addKeyValue("operation", "EVENT_REJECTED")
+                    .addKeyValue("topic", record.topic()).addKeyValue("partition", record.partition())
                     .addKeyValue("offset", record.offset()).setCause(error).log("Invalid business event skipped");
+        } catch (RuntimeException error) {
+            window.unavailable();
+            throw error;
+        }
+    }
+    private DomainEvent decode(String payload) {
+        if (payload == null) throw new InvalidEventException("Null event payload");
+        try {
+            return mapper.readValue(payload, DomainEvent.class);
+        } catch (JsonProcessingException error) {
+            throw new InvalidEventException("Malformed event payload", error);
         }
     }
     @EventListener

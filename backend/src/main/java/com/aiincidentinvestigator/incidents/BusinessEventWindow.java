@@ -16,13 +16,9 @@ public class BusinessEventWindow {
         this.clock = clock;
     }
     public synchronized void accept(DomainEvent event) {
+        EventEnvelopeValidator.validate(event);
         Instant now = clock.instant();
         prune(now);
-        if (event.schemaVersion() != 1 || event.eventId() == null || event.timestamp() == null
-                || event.correlationId() == null || !event.correlationId().matches("[A-Za-z0-9._:-]{1,128}")
-                || event.entityId() == null || event.entityId().isBlank() || event.data() == null) {
-            throw new IllegalArgumentException("Invalid event envelope");
-        }
         if (event.timestamp().isAfter(now) || !event.timestamp().isAfter(now.minusSeconds(config.windowSeconds()))) return;
         if (type(event) != null) events.putIfAbsent(event.eventId(), event);
     }
