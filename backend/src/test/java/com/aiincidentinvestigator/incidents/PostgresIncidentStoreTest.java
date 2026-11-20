@@ -36,6 +36,25 @@ class PostgresIncidentStoreTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired com.aiincidentinvestigator.health.ReadinessController readiness;
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper mapper;
+    @Autowired DetectionProperties detectionProperties;
+
+    @Test void durableWindowSurvivesReconstructionAndDeduplicates() {
+        var now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        var clock = java.time.Clock.fixed(now, java.time.ZoneOffset.UTC);
+        var event = new DomainEvent(1, UUID.randomUUID(), "PaymentFailed", now,
+                "corr", "payment-service", "entity", java.util.Map.of());
+        var window = new PostgresBusinessEventWindow(detectionProperties, clock, jdbc, mapper);
+        long offset = Math.abs(UUID.randomUUID().getMostSignificantBits());
+        window.accept(event, "test-intake", 0, offset);
+        window.accept(event, "test-intake", 0, offset + 1);
+        var restored = new PostgresBusinessEventWindow(detectionProperties, clock, jdbc, mapper);
+        assertThat(restored.events(Type.PAYMENT_FAILURE, now)).contains(event);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM incident_app.business_event_inbox WHERE event_id = ?",
+                Long.class, event.eventId())).isEqualTo(1L);
+        assertThat(restored.events(Type.PAYMENT_FAILURE, now.plusSeconds(detectionProperties.windowSeconds())))
+                .doesNotContain(event);
+    }
 
     @Test
     void savesUpdatesAndResolvesIncidentAcrossStoreInstances() {

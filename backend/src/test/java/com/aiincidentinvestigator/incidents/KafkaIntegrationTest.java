@@ -19,7 +19,7 @@ class KafkaIntegrationTest {
         var window = mock(BusinessEventWindow.class);
         var event = event("PaymentFailed", "payment-service", "corr");
         var failure = new IllegalStateException("storage unavailable");
-        doThrow(failure).when(window).accept(any());
+        doThrow(failure).when(window).accept(any(), anyString(), anyInt(), anyLong());
         var listener = new BusinessEventListener(mapper, window);
         assertThatThrownBy(() -> listener.receive(new ConsumerRecord<>(
                 "incident-events", 0, 0, "corr", mapper.writeValueAsString(event))))

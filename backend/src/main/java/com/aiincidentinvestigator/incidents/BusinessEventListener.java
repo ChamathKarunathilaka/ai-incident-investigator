@@ -27,7 +27,7 @@ public class BusinessEventListener {
         try {
             DomainEvent event = decode(record.value());
             EventEnvelopeValidator.validateKey(event, record.key());
-            window.accept(event);
+            window.accept(event, record.topic(), record.partition(), record.offset());
         } catch (InvalidEventException error) {
             LoggerFactory.getLogger(getClass()).atWarn().addKeyValue("operation", "EVENT_REJECTED")
                     .addKeyValue("topic", record.topic()).addKeyValue("partition", record.partition())

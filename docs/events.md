@@ -151,6 +151,16 @@ not proof of broker connectivity.
 
 ### Day 2: validation and failure classification
 
+In the `postgres` profile, `PostgresBusinessEventWindow` persists accepted
+business failure events before the listener returns. The inbox deduplicates
+event IDs and Kafka source coordinates and queries a shared event-time window.
+Reconstructing the window after restart retains events already committed in
+Kafka. Memory mode retains its original behavior. Expired inbox records are
+excluded from detection but currently retained for diagnosis; retention cleanup
+is an operational follow-up. This does not make scheduled incident evaluation
+atomic with Kafka offsets, nor does it recover events never accepted before
+their detection window expires.
+
 The backend's `EventEnvelopeValidator` checks schema version 1, event ID,
 timestamp, nonblank event type/service/entity, nonnull data, and a correlation
 ID matching `[A-Za-z0-9._:-]{1,128}`. Kafka keys must match correlation IDs.

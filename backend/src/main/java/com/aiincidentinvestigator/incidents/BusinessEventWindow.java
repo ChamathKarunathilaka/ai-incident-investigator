@@ -3,9 +3,11 @@ package com.aiincidentinvestigator.incidents;
 import java.time.*;
 import java.util.*;
 import org.springframework.stereotype.Component;
+import org.springframework.context.annotation.Profile;
 import static com.aiincidentinvestigator.incidents.Incident.Type;
 
 @Component
+@Profile("!postgres")
 public class BusinessEventWindow {
     private final DetectionProperties config;
     private final Clock clock;
@@ -22,7 +24,8 @@ public class BusinessEventWindow {
         if (event.timestamp().isAfter(now) || !event.timestamp().isAfter(now.minusSeconds(config.windowSeconds()))) return;
         if (type(event) != null) events.putIfAbsent(event.eventId(), event);
     }
-    private Type type(DomainEvent event) {
+    public void accept(DomainEvent event, String topic, int partition, long offset) { accept(event); }
+    protected static Type type(DomainEvent event) {
         if ("payment-service".equals(event.serviceName()) && "PaymentFailed".equals(event.eventType())) return Type.PAYMENT_FAILURE;
         if ("inventory-service".equals(event.serviceName()) && "InventoryReservationFailed".equals(event.eventType())) return Type.INVENTORY_FAILURE;
         if ("order-service".equals(event.serviceName())
