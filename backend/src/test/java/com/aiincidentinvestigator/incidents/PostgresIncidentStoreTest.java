@@ -123,6 +123,38 @@ class PostgresIncidentStoreTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void outboxRetriesSamePayloadAfterWorkerReconstruction() {
+        // Isolated test database: previous tests may have left pending notifications.
+        jdbc.update("UPDATE incident_app.incident_outbox SET delivered_at = CURRENT_TIMESTAMP WHERE delivered_at IS NULL");
+        var incident = incident(UUID.randomUUID(), "dispatch-" + UUID.randomUUID(), List.of());
+        store.create(new Key(Type.HIGH_ERROR_RATE, incident.affectedService(), null), incident);
+        org.springframework.kafka.core.KafkaTemplate<String, String> kafka = org.mockito.Mockito.mock(
+                org.springframework.kafka.core.KafkaTemplate.class);
+        org.mockito.Mockito.when(kafka.send(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("offline")));
+        var worker = new OutboxDispatcher(jdbc, transactionManager, kafka, "incident-events", false);
+        assertThat(worker.dispatchOne()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT attempts FROM incident_app.incident_outbox WHERE incident_id = ?",
+                Integer.class, incident.incidentId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT delivered_at IS NULL FROM incident_app.incident_outbox WHERE incident_id = ?",
+                Boolean.class, incident.incidentId())).isTrue();
+        jdbc.update("UPDATE incident_app.incident_outbox SET next_attempt_at = CURRENT_TIMESTAMP WHERE incident_id = ?",
+                incident.incidentId());
+        org.mockito.Mockito.when(kafka.send(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(java.util.concurrent.CompletableFuture.completedFuture(null));
+        assertThat(new OutboxDispatcher(jdbc, transactionManager, kafka, "incident-events", false).dispatchOne()).isTrue();
+        var payload = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(kafka, org.mockito.Mockito.times(2)).send(
+                org.mockito.ArgumentMatchers.eq("incident-events"), org.mockito.ArgumentMatchers.anyString(), payload.capture());
+        assertThat(payload.getAllValues().get(0)).isEqualTo(payload.getAllValues().get(1));
+        assertThat(jdbc.queryForObject("SELECT delivered_at IS NOT NULL FROM incident_app.incident_outbox WHERE incident_id = ?",
+                Boolean.class, incident.incidentId())).isTrue();
+    }
+
+    @Test
     void failedEvidenceInsertRollsBackIncident() {
         var service = "payment-" + UUID.randomUUID();
         var invalid = incident(UUID.randomUUID(), service, List.of(new Evidence(

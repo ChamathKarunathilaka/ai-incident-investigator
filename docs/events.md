@@ -107,7 +107,13 @@ transaction as incident state and history. Each transition has a stable event
 ID and revision. Duplicate create/resolution calls do not enqueue another
 transition. The detection engine uses the stored incident returned by create.
 The asynchronous memory-mode publisher is bypassed in PostgreSQL mode; a
-separate delivery worker is required to dispatch pending rows. Simulator
+`OutboxDispatcher` dispatches pending rows in bounded polls, holding a PostgreSQL
+row lock through a bounded Kafka acknowledgment wait. Failed sends remain
+pending with a five-second retry delay. Other workers skip locked rows; a crash
+releases the connection lock so another worker can retry. A crash after broker
+acknowledgment but before the database update may deliver a duplicate, using the
+same event ID and payload. `OUTBOX_ENABLED` defaults to detection enabled;
+`OUTBOX_POLL_MS` defaults to 1000. Simulator
 publication described below remains best effort.
 
 Each producer has a small local EventPublisher reused by its business actions.
