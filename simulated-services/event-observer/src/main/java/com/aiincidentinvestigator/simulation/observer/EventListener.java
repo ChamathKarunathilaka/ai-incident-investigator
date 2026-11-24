@@ -12,7 +12,8 @@ public class EventListener {
     private static final Logger log = LoggerFactory.getLogger(EventListener.class);
     private final Validator validator;
     private final com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper()
-            .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+            .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+            .disable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
 
     public EventListener(Validator validator) { this.validator = validator; }
 

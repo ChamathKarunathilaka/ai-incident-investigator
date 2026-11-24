@@ -16,6 +16,18 @@ import org.springframework.kafka.support.serializer.JsonSerializer;
 import static org.assertj.core.api.Assertions.*;
 
 class EventListenerTest {
+    @Test void rawDecoderPreservesCompatibilityWithAdditionalEnvelopeFields() {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            String json = """
+                {"schemaVersion":1,"eventId":"11111111-1111-1111-1111-111111111111",
+                 "eventType":"FutureEvent","timestamp":"2026-11-20T00:00:00Z",
+                 "correlationId":"corr","serviceName":"payment-service","entityId":"id",
+                 "data":{},"additionalField":"allowed"}
+                """;
+            assertThatCode(() -> new EventListener(factory.getValidator()).receiveRaw(
+                    new ConsumerRecord<>("incident-events", 0, 0, "corr", json))).doesNotThrowAnyException();
+        }
+    }
     @Test void acceptsLifecycleEntityKeyAndKeepsCorrelationMetadata() {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var event = new DomainEvent(1, UUID.randomUUID(), "IncidentResolved", Instant.now(),

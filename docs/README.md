@@ -1,5 +1,8 @@
 # Project documentation
 
+[Day 2 reliability](day-2-reliability.md) documents durable intake, retries,
+dead-letter recovery, lifecycle ordering, observability and real-broker tests.
+
 [Day 1 persistence](day-1-persistence.md) documents the database schema,
 delivered improvements, verification results, backup/recovery, and limitations.
 

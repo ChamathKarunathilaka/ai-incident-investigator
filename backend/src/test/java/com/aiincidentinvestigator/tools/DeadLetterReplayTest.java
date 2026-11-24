@@ -40,4 +40,13 @@ class DeadLetterReplayTest {
         assertThat(DeadLetterReplay.parse(new String[]{"--source", "incident-events.detector-dlt",
                 "--partition", "0", "--offset", "7"}).execute()).isFalse();
     }
+
+    @Test void replayLimitPreventsRepeatedPoisonRecordLoops() {
+        var record = new ConsumerRecord<byte[], byte[]>("test-dlt", 0, 1, null, new byte[]{1});
+        record.headers().add("investigator-replay-count", "3".getBytes(StandardCharsets.UTF_8));
+        var options = new DeadLetterReplay.Options("localhost:9092", "test-dlt", 0, 1, "incident-events", true);
+        assertThatThrownBy(() -> DeadLetterReplay.replay(record, options, null,
+                new PrintStream(new ByteArrayOutputStream())))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Replay limit");
+    }
 }

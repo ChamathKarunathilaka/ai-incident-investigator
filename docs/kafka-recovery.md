@@ -8,7 +8,7 @@ exposing the payload. Replays add source coordinates and a bounded replay count.
 Build the backend with `mvn package`, then run from `backend` (Java 21):
 
 ```powershell
-java -Dloader.main=com.aiincidentinvestigator.tools.DeadLetterReplay -cp target/backend-0.1.0-SNAPSHOT.jar org.springframework.boot.loader.launch.PropertiesLauncher --bootstrap localhost:9092 --source incident-events.detector-dlt --partition 0 --offset 7
+java '-Dloader.main=com.aiincidentinvestigator.tools.DeadLetterReplay' -cp target/backend-0.1.0-SNAPSHOT.jar org.springframework.boot.loader.launch.PropertiesLauncher --bootstrap localhost:9092 --source incident-events.detector-dlt --partition 0 --offset 7
 ```
 
 Append `--execute` to publish the selected record back to `incident-events`;

@@ -4,12 +4,13 @@ A project for Software Engineering and AI/ML: build a
 platform that gathers evidence from simulated microservices, detects incidents,
 predicts probable causes with ML, and uses an LLM to write evidence-based reports.
 
-**Current state: Steps 1-10 implemented, with final verification complete.**
-See [final verification](docs/step-10-verification.md) for the distinction between
-implemented features, passing tests, live results and remaining release gates -
-GitHub Actions has not been executed on GitHub's own runners, and a handful of
-other explicitly-listed items (real browser pixels, a paid LLM run, production
-load testing) remain unverified locally by design.
+**Current state: the original ten steps, Day 1 persistence, and Day 2 Kafka reliability are implemented.**
+See [Day 1 persistence](docs/day-1-persistence.md) and
+[Day 2 reliability](docs/day-2-reliability.md) for current architecture, tests,
+delivery guarantees and limitations. The [original final verification](docs/step-10-verification.md)
+is a historical baseline; real browser pixels, a paid LLM run and production
+load testing remain separate verification tasks. New remote CI results must
+be checked for the corresponding commit.
 The Java backend runs a deterministic, rule-based incident detection engine
 (Step 5): it polls Prometheus and consumes the `incident-events` Kafka topic,
 deduplicates active faults, exposes `/api/incidents`, and publishes
@@ -44,8 +45,8 @@ and results, the [incident detection guide](docs/incident-detection.md) for
 rules, thresholds, deduplication and the API, the [monitoring
 guide](docs/monitoring.md) for commands, metrics and limits, [simulator
 guide](simulated-services/README.md) for APIs, and [event
-contract](docs/events.md) for delivery semantics. PostgreSQL and cloud
-deployment remain future work.
+contract](docs/events.md) for delivery semantics. PostgreSQL persistence is
+optional and implemented; cloud deployment remains future work.
 
 ## Goals
 
@@ -157,13 +158,13 @@ the Step 6 ML baseline, an OpenAI-compatible LLM call over `httpx` (no
 vendor SDK) for the Step 7 investigation agent, Docker (multi-stage builds,
 Compose profiles, healthchecks) and GitHub Actions for Step 9.
 
-**Later:** PostgreSQL, cloud deployment, and broader observability tooling
+**Later:** cloud deployment and broader observability tooling
 (centralized log aggregation, alerting) beyond what Steps 4/9 already cover.
 
 ## Ten-step development roadmap
 
 Steps 1-9 are implemented. User-specified steps take precedence over the original
-draft; persistence and the remaining roadmap are provisional.
+draft. Day 1 persistence and Day 2 reliability extend this original roadmap.
 
 | Step | Scope | Status |
 | --- | --- | --- |
@@ -189,8 +190,10 @@ real fault-scenario results, failures and release gates. Earlier step results
 below are historical and do not imply the final regression is green.
 [CV/interview notes](docs/cv-project-description.md) explain the design and its limits.
 
-The system has no authentication, durable application database, cloud deployment
-or automatic remediation. Kafka publishing is best effort. The small ML dataset
+The system has no authentication, cloud deployment or automatic remediation.
+PostgreSQL mode provides durable application storage, an event inbox and a
+transactional lifecycle outbox with at-least-once publication. Simulator
+publication and default memory mode remain best effort. The small ML dataset
 uses a row-level split with correlated-snapshot leakage risk; its recorded 1.00
 accuracy is not production performance. The fake provider is a test double,
 not evidence of a successful real LLM run. GitHub CI runner execution and browser

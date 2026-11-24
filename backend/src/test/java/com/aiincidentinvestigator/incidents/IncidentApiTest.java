@@ -18,7 +18,9 @@ class IncidentApiTest {
     @Autowired MockMvc mvc;
     @Autowired IncidentStore store;
     @Autowired DetectionProperties properties;
+    @Autowired org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler scheduler;
     @Test void configurationBindsDefaultsAndOverrides() {
+        assertThat(scheduler.getScheduledThreadPoolExecutor().getCorePoolSize()).isEqualTo(2);
         assertThat(properties.enabled()).isFalse();
         assertThat(properties.latencyThresholdMs()).isEqualTo(1234);
         assertThat(properties.paymentFailureThreshold()).isEqualTo(3);
