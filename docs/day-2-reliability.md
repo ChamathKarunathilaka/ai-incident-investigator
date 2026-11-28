@@ -1,7 +1,8 @@
 # Day 2: Kafka and distributed-system reliability
 
-Implemented on `develop` on 20 November 2026, with final packaging verification
-completed on 21 November 2026. This report extends the
+Implemented on `develop` starting on 20 November 2026. The implementation and
+integration-test changes were committed through `f5fafc2` on 24 November 2026.
+Final packaging verification remains incomplete as described below. This report extends the
 [Day 1 persistence report](day-1-persistence.md). Commits contain detailed
 descriptions and verification notes; none modify `main`.
 
@@ -144,6 +145,22 @@ Local results on 20 November 2026:
   and consumers wait for `kafka-init` completion in the full stack.
 
 The new GitHub Actions execution is not asserted by these local results.
+
+### Packaging follow-up on 28 November 2026
+
+Earlier backend and observer image builds completed, but the subsequent rebuild
+of the final source did not complete. The 21 November attempt failed downloading
+Maven dependencies. A fresh attempt on 28 November ended when the Docker build
+service disconnected: `rpc error: code = Unavailable ... EOF`. A separate
+PowerShell process also failed to initialize during this attempt; the cause has
+not been established. These infrastructure errors do not replace the saved
+passing test results, but they prevent claiming final image verification.
+
+The packaged replay CLI previously inspected a real dead-letter record
+successfully. Final backend/observer container startup, readiness, metrics and
+observer dead-letter smoke checks remain pending. Retry the Dockerfiles with a
+stable Docker Desktop engine, then record those results. No successful remote
+CI result for the final source has been verified here.
 
 ## Progressive interview preparation
 
