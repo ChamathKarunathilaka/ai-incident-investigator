@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createInvestigation } from '../api/investigations';
 import { ApiError } from '../api/http';
 import type { InvestigationResult } from '../types/investigation';
@@ -13,16 +13,28 @@ export function useInvestigation(incidentId: string) {
   const [status, setStatus] = useState<InvestigationRunStatus>('idle');
   const [data, setData] = useState<InvestigationResult>();
   const [error, setError] = useState<string | null>(null);
+  const requestId = useRef(0);
+
+  useEffect(() => {
+    ++requestId.current;
+    setStatus('idle');
+    setData(undefined);
+    setError(null);
+    return () => { ++requestId.current; };
+  }, [incidentId]);
 
   const run = useCallback(() => {
+    const id = ++requestId.current;
     setStatus('loading');
     setError(null);
     createInvestigation(incidentId).then(
       (result) => {
+        if (id !== requestId.current) return;
         setData(result);
         setStatus('success');
       },
       (err: unknown) => {
+        if (id !== requestId.current) return;
         setError(err instanceof ApiError ? err.message : 'Unexpected error.');
         setStatus('error');
       },
