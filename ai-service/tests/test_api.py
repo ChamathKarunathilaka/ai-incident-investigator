@@ -9,6 +9,7 @@ from app.investigation.evidence import EvidenceCollector
 from app.investigation.service import get_evidence_collector
 from app.main import app
 from app.ml.model import RootCausePredictor, get_predictor
+from app.ml.prediction_store import InMemoryPredictionStore, get_prediction_store
 from app.ml.schema import FEATURE_COLUMNS, ROOT_CAUSE_CLASSES
 from scripts.train_model import build_pipeline
 from tests.investigation_fixtures import StubIncidentClient, StubPrometheusClient, make_trained_predictor
@@ -133,6 +134,8 @@ def client_for_incident(tmp_path):
         predictor=make_trained_predictor(tmp_path), window_seconds=20,
     )
     app.dependency_overrides[get_evidence_collector] = lambda: collector
+    prediction_store = InMemoryPredictionStore()
+    app.dependency_overrides[get_prediction_store] = lambda: prediction_store
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -166,6 +169,19 @@ def test_predict_for_incident_returns_real_evidence_backed_prediction(client_for
     assert len(body["ranked_candidates"]) == len(ROOT_CAUSE_CLASSES)
     probabilities = [c["probability"] for c in body["ranked_candidates"]]
     assert sum(probabilities) == pytest.approx(1.0, abs=1e-3)
+
+
+def test_recorded_prediction_can_be_retrieved_without_recomputing(client_for_incident):
+    response = client_for_incident.post(f"/api/ml/root-cause/for-incident/{INCIDENT_ID}/record")
+    assert response.status_code == 200
+    recorded = response.json()
+    assert recorded["incident_id"] == INCIDENT_ID
+    assert recorded["result"]["model_version"] == "test-fixture-1.0.0"
+    assert isinstance(recorded["features"], dict)
+    fetched = client_for_incident.get(f"/api/ml/root-cause/predictions/{recorded['prediction_id']}")
+    assert fetched.status_code == 200
+    assert fetched.json() == recorded
+    assert client_for_incident.get("/api/ml/root-cause/predictions/invalid").status_code == 404
 
 
 def test_predict_for_incident_returns_404_for_unknown_incident(client_for_incident_not_found):

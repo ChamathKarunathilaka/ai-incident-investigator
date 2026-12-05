@@ -238,9 +238,12 @@ capability, no deployment/change history). Its `investigation_notes` and
 | POST | `/api/investigations` | Body `{"incident_id": "..."}`. Runs the full pipeline above and returns the stored `InvestigationResult`. `404` for an unknown incident, `502` if the backend is unreachable, `422` for a malformed request body. |
 | GET | `/api/investigations/{investigation_id}` | Returns a previously created investigation, or `404`. |
 
-Investigations are stored in memory (`InvestigationStore`, same trade-off as
-Step 5's `InMemoryIncidentStore`) and are lost on restart - no database was
-introduced for this step.
+Investigations use the in-memory `InvestigationStore` by default and are lost
+on restart. Set `INVESTIGATION_STORE=postgres` to use
+`PostgresInvestigationStore` and retain validated results. The backend's
+`postgres` profile must migrate the shared database and persist the incident
+first; the investigation table has an incident foreign key. The store saves
+the structured result as JSONB and never saves raw prompts or API keys.
 
 ## Observability
 
@@ -402,8 +405,8 @@ structured investigation, just not LLM-written prose.
   `FakeLLMProvider` path are exactly reproducible.
 - **No authentication** on `/api/investigations`, consistent with the rest
   of this project's current stage.
-- **In-memory investigation storage** - investigations are lost on restart,
-  same trade-off Step 5 already documented for incidents.
+- **Default in-memory investigation storage** - investigations are lost on
+  restart unless PostgreSQL storage is explicitly configured.
 - The backend's `IncidentDetectionEngine` is not wired to call this
   endpoint automatically; a human, a script, or a future orchestration layer
   must submit `incident_id` values explicitly.

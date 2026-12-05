@@ -18,7 +18,9 @@ class IncidentApiTest {
     @Autowired MockMvc mvc;
     @Autowired IncidentStore store;
     @Autowired DetectionProperties properties;
+    @Autowired org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler scheduler;
     @Test void configurationBindsDefaultsAndOverrides() {
+        assertThat(scheduler.getScheduledThreadPoolExecutor().getCorePoolSize()).isEqualTo(2);
         assertThat(properties.enabled()).isFalse();
         assertThat(properties.latencyThresholdMs()).isEqualTo(1234);
         assertThat(properties.paymentFailureThreshold()).isEqualTo(3);
@@ -36,9 +38,15 @@ class IncidentApiTest {
         mvc.perform(get("/api/incidents/active")).andExpect(status().isOk()).andExpect(jsonPath("$[0].status").value("OPEN"));
         mvc.perform(get("/api/incidents/"+id)).andExpect(status().isOk()).andExpect(jsonPath("$.correlationId").value("corr"));
         mvc.perform(get("/api/incidents/"+id+"/evidence")).andExpect(status().isOk()).andExpect(jsonPath("$[0].value").value(3));
+        mvc.perform(get("/api/incidents/"+id+"/history")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].changeType").value("CREATED"))
+                .andExpect(jsonPath("$[0].revision").value(0));
         mvc.perform(get("/api/incidents/"+UUID.randomUUID())).andExpect(status().isNotFound());
         mvc.perform(get("/api/incidents/not-a-uuid")).andExpect(status().isBadRequest());
         store.resolve(id,NOW);
         mvc.perform(get("/api/incidents/active")).andExpect(status().isOk()).andExpect(content().json("[]"));
+        mvc.perform(get("/api/incidents/"+id+"/history")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[1].changeType").value("RESOLVED"))
+                .andExpect(jsonPath("$[1].revision").value(1));
     }
 }

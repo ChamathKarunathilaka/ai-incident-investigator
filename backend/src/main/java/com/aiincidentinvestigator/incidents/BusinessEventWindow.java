@@ -3,10 +3,16 @@ package com.aiincidentinvestigator.incidents;
 import java.time.*;
 import java.util.*;
 import org.springframework.stereotype.Component;
+import org.springframework.context.annotation.Profile;
 import static com.aiincidentinvestigator.incidents.Incident.Type;
 
 @Component
+@Profile("!postgres")
 public class BusinessEventWindow {
+    private ReliabilityMetrics metrics;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setReliabilityMetrics(ReliabilityMetrics metrics) { this.metrics = metrics; }
+    protected void outcome(ReliabilityMetrics.Outcome outcome) { if (metrics != null) metrics.record(outcome); }
     private final DetectionProperties config;
     private final Clock clock;
     private final Map<UUID, DomainEvent> events = new LinkedHashMap<>();
@@ -16,17 +22,15 @@ public class BusinessEventWindow {
         this.clock = clock;
     }
     public synchronized void accept(DomainEvent event) {
+        EventEnvelopeValidator.validate(event);
         Instant now = clock.instant();
         prune(now);
-        if (event.schemaVersion() != 1 || event.eventId() == null || event.timestamp() == null
-                || event.correlationId() == null || !event.correlationId().matches("[A-Za-z0-9._:-]{1,128}")
-                || event.entityId() == null || event.entityId().isBlank() || event.data() == null) {
-            throw new IllegalArgumentException("Invalid event envelope");
-        }
         if (event.timestamp().isAfter(now) || !event.timestamp().isAfter(now.minusSeconds(config.windowSeconds()))) return;
-        if (type(event) != null) events.putIfAbsent(event.eventId(), event);
+        if (type(event) != null) outcome(events.putIfAbsent(event.eventId(), event) == null
+                ? ReliabilityMetrics.Outcome.ACCEPTED : ReliabilityMetrics.Outcome.DUPLICATE);
     }
-    private Type type(DomainEvent event) {
+    public void accept(DomainEvent event, String topic, int partition, long offset) { accept(event); }
+    protected static Type type(DomainEvent event) {
         if ("payment-service".equals(event.serviceName()) && "PaymentFailed".equals(event.eventType())) return Type.PAYMENT_FAILURE;
         if ("inventory-service".equals(event.serviceName()) && "InventoryReservationFailed".equals(event.eventType())) return Type.INVENTORY_FAILURE;
         if ("order-service".equals(event.serviceName())

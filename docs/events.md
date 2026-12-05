@@ -101,6 +101,21 @@ Expected business sequences:
 
 ## Publication and outage behavior
 
+In PostgreSQL mode, the backend now writes `IncidentDetected` and
+`IncidentResolved` notifications to `incident_app.incident_outbox` in the same
+transaction as incident state and history. Each transition has a stable event
+ID and revision. Duplicate create/resolution calls do not enqueue another
+transition. The detection engine uses the stored incident returned by create.
+The asynchronous memory-mode publisher is bypassed in PostgreSQL mode; a
+`OutboxDispatcher` dispatches pending rows in bounded polls, holding a PostgreSQL
+row lock through a bounded Kafka acknowledgment wait. Failed sends remain
+pending with a five-second retry delay. Other workers skip locked rows; a crash
+releases the connection lock so another worker can retry. A crash after broker
+acknowledgment but before the database update may deliver a duplicate, using the
+same event ID and payload. `OUTBOX_ENABLED` defaults to detection enabled;
+`OUTBOX_POLL_MS` defaults to 1000. Simulator
+publication described below remains best effort.
+
 Each producer has a small local EventPublisher reused by its business actions.
 The envelope/publisher code is intentionally duplicated across three independent
 projects; there is no shared build dependency. Keep envelope changes consistent
@@ -108,9 +123,9 @@ with this contract and the observer DTO.
 
 Spring Boot 3.5.16 manages Spring Kafka 3.3.16 and Kafka clients 3.9.2. No
 dependency versions were overridden. Spring's JsonSerializer writes JSON without
-Java type headers. The observer's JsonDeserializer targets its own envelope class
-and ignores producer Java class headers. No manual JSON string parsing is used
-by the Java producers or consumer.
+Java type headers. The observer now receives raw strings and decodes its own
+envelope class with Jackson, so dead-letter recovery can retain the original
+payload even when JSON parsing fails. Producer Java class headers are not used.
 
 HTTP threads enqueue events to a single-worker executor with capacity 100.
 Queue saturation logs EVENT_PUBLISH_FAILED; work is not run on the caller thread.
@@ -132,6 +147,17 @@ business operations exactly-once. In-memory business state still resets on resta
 
 ## Consumption
 
+New lifecycle events use incident ID as the Kafka key. Correlation remains in
+the payload; consumers also accept historical correlation-keyed lifecycle
+records. Business events retain correlation keys. The outbox only dispatches
+an incident's earliest undelivered transition, so delayed creation cannot be
+overtaken by resolution. This is per-incident ordering, not a global total order.
+Rebalance assignment/revocation/loss clears backend caught-up confidence.
+Automatic resolution requires one detector to own all topic partitions and to
+confirm progress on them; split assignments fail closed. Shared inbox reads
+support detection across instances, but global resolution coordination remains
+future work.
+
 Event Observer uses a real @KafkaListener and logs EVENT_RECEIVED after
 deserialization and envelope/key validation. Logs include eventId, eventType,
 eventTimestamp, sourceService, entityId, correlationId, data, topic, partition
@@ -140,14 +166,74 @@ and offset. No incident detection, inference or aggregation is performed.
 Automatic offset commits are disabled; record acknowledgments commit after
 listener processing. Redelivery is possible. The observer does not deduplicate.
 
-Malformed JSON and invalid envelopes are logged as EVENT_REJECTED and skipped
-without repeated application retries. There is no dead-letter topic in this step.
-The log records topic/partition/offset to locate the rejected record. A malformed
-record may have no trustworthy correlation ID. Broker disconnect/reconnect
+Permanent validation failures go directly to the consumer-specific DLT.
+Other failures get two retries, one second apart, before DLT recovery. Configure
+`KAFKA_RETRY_ATTEMPTS`, `KAFKA_RETRY_DELAY_MS`, and `KAFKA_DLT_TOPIC` per service.
+Compose provisions three-partition `incident-events.detector-dlt` and
+`incident-events.observer-dlt`. DLT publication must be acknowledged; a failed
+publication throws and leaves the source record eligible for redelivery.
+DLT headers retain source coordinates and exception metadata. Backend batch
+failures identify the failed record index so later records are not skipped.
+A malformed record may have no trustworthy correlation ID. Broker disconnect/reconnect
 messages come from the Kafka client. /actuator/health reports process liveness,
 not proof of broker connectivity.
 
 ## Configuration
+
+[Dead-letter recovery](kafka-recovery.md) documents explicit inspection and
+single-record replay, preserved event identities and timestamp limitations.
+
+### Reliability metrics
+
+The backend exposes `/actuator/prometheus`, scraped by the additive
+`incident-backend` Prometheus job. `investigator_events_total{outcome=...}`
+counts accepted, duplicate, rejected, processing_failed, delivered, unconfirmed,
+recovered, and recovery_failed outcomes. These are process-local counters and
+attempts can be counted again after redelivery. Outbox pending count and oldest
+pending age are live database gauges: `investigator_outbox_pending` and
+`investigator_outbox_oldest_seconds`. Database failures produce NaN instead of
+a misleading zero. No event, entity, or correlation IDs are metric labels.
+Inspect backlog age during broker outages and recovery failures during DLT
+outages. Readiness also checks the inbox and outbox schema.
+
+### Day 2: validation and failure classification
+
+In the `postgres` profile, `PostgresBusinessEventWindow` persists accepted
+business failure events before the listener returns. The inbox deduplicates
+event IDs and Kafka source coordinates and queries a shared event-time window.
+Reconstructing the window after restart retains events already committed in
+Kafka. Memory mode retains its original behavior. Expired inbox records are
+excluded from detection but currently retained for diagnosis; retention cleanup
+is an operational follow-up. This does not make scheduled incident evaluation
+atomic with Kafka offsets, nor does it recover events never accepted before
+their detection window expires.
+
+The backend's `EventEnvelopeValidator` checks schema version 1, event ID,
+timestamp, nonblank event type/service/entity, nonnull data, and a correlation
+ID matching `[A-Za-z0-9._:-]{1,128}`. Kafka keys must match correlation IDs.
+The Event Observer applies the same envelope rules through Bean Validation.
+Unknown nonblank event types remain valid; detector routing ignores events it
+does not use. Old and future timestamps remain window-policy decisions rather
+than malformed envelopes.
+
+Both consumers identify permanent envelope failures with `InvalidEventException`.
+The backend also classifies malformed JSON and null payloads as permanent input
+failures. These propagate for dead-letter recovery. Unexpected runtime
+processing failures propagate from the listener to the container, and invalidate
+the detector's caught-up confidence. They are not logged as invalid input.
+The consumers use Spring Kafka `DefaultErrorHandler` and
+`DeadLetterPublishingRecoverer`; broker integration tests are a later Day 2 gate.
+
+Teaching example: a malformed payment event will fail again on every retry;
+a database outage may disappear after recovery. Distinguishing those failures
+lets later retry policies avoid wasting attempts on data that cannot succeed.
+Typed failures improve diagnosis but require an explicit recovery policy.
+
+Interview question: why not catch every exception and return? Returning normally
+can let the consumer advance offsets even though processing failed. Propagating
+unexpected failures allows the listener container to apply its error policy.
+Practice: which failure should be retried, an unsupported schema version or a
+temporary database connection failure, and why?
 
 | Variable | Applies to | Default |
 | --- | --- | --- |

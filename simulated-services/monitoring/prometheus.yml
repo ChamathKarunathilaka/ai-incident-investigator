@@ -3,6 +3,12 @@ global:
   scrape_timeout: 3s
 
 scrape_configs:
+  - job_name: incident-backend
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["backend:8081"]
+        labels:
+          service: incident-detector
   # Host-dev target: the four simulators run as plain host processes (see
   # the root README's "Run locally" and every verify_stepN.py script), so
   # Prometheus (itself a container) reaches them through the Docker

@@ -8,5 +8,5 @@ import jakarta.validation.constraints.*;
 
 public record DomainEvent(@Min(1) @Max(1) int schemaVersion, @NotNull UUID eventId,
         @NotBlank String eventType, @NotNull @JsonFormat(shape = JsonFormat.Shape.STRING) Instant timestamp,
-        @NotBlank String correlationId, @NotBlank String serviceName,
+        @NotBlank @Pattern(regexp = "[A-Za-z0-9._:-]{1,128}") String correlationId, @NotBlank String serviceName,
         @NotBlank String entityId, @NotNull Map<String, Object> data) {}

@@ -19,5 +19,5 @@ ENV SERVER_ADDRESS=0.0.0.0 \
     SERVER_PORT=8081
 EXPOSE 8081
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=6 \
-    CMD wget -qO- http://localhost:8081/api/health >/dev/null || exit 1
+    CMD wget -qO- http://localhost:8081/api/ready >/dev/null || exit 1
 ENTRYPOINT ["java", "-jar", "app.jar"]

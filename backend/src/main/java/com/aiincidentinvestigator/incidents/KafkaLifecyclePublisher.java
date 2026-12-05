@@ -31,7 +31,7 @@ public class KafkaLifecyclePublisher implements IncidentLifecyclePublisher {
         try {
             executor.execute(() -> {
                 try {
-                    kafka.send(topic, correlation, mapper.writeValueAsString(event)).whenComplete((result, error) -> {
+                    kafka.send(topic, incident.incidentId().toString(), mapper.writeValueAsString(event)).whenComplete((result, error) -> {
                         if (error != null) failed(event, error);
                         else LoggerFactory.getLogger(getClass()).atInfo()
                                 .addKeyValue("eventId", event.eventId()).addKeyValue("eventType", eventType)
@@ -45,6 +45,6 @@ public class KafkaLifecyclePublisher implements IncidentLifecyclePublisher {
     private void failed(DomainEvent event, Throwable error) {
         LoggerFactory.getLogger(getClass()).atError().addKeyValue("eventId", event.eventId())
                 .addKeyValue("eventType", event.eventType()).setCause(error)
-                .log("Incident event delivery failed; incident remains in memory");
+                .log("Incident event delivery failed; incident state remains in its configured store");
     }
 }
