@@ -108,13 +108,15 @@ class OpenAIProvider(LLMProvider):
         if response.status_code >= 500:
             raise LLMUnavailableError(f"LLM provider returned {response.status_code}")
         if response.status_code != 200:
-            raise LLMUnavailableError(f"LLM provider returned {response.status_code}: {response.text[:200]}")
+            raise LLMUnavailableError(f"LLM provider returned {response.status_code}")
 
         try:
             payload = response.json()
             text = payload["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as error:
             raise LLMUnavailableError("Malformed response from LLM provider") from error
+        if not isinstance(text, str) or not text.strip():
+            raise LLMUnavailableError("LLM provider returned empty or non-text content")
         return LLMResponse(text=text, model=self._model)
 
 
