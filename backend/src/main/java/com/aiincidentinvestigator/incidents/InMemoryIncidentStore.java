@@ -20,8 +20,12 @@ public class InMemoryIncidentStore implements IncidentStore {
         return List.copyOf(changes.getOrDefault(id, List.of()));
     }
     public synchronized Incident create(Incident.Key key, Incident incident) {
+        if (!key.equals(keyOf(incident)) || incident.status() != Incident.Status.OPEN || incident.resolvedAt() != null)
+            throw new IllegalArgumentException("New incident must be open and match its active key");
         var existing = active(key);
         if (existing.isPresent()) return existing.get();
+        if (incidents.containsKey(incident.incidentId()))
+            throw new IllegalArgumentException("Incident ID already exists");
         incidents.put(incident.incidentId(), incident);
         active.put(key, incident.incidentId());
         changes.put(incident.incidentId(), new ArrayList<>(List.of(entry(incident, 0,
@@ -30,6 +34,10 @@ public class InMemoryIncidentStore implements IncidentStore {
     }
     public synchronized void update(Incident incident) {
         if (!incidents.containsKey(incident.incidentId())) throw new IllegalArgumentException("Unknown incident");
+        var previous = incidents.get(incident.incidentId());
+        if (previous.status() != Incident.Status.OPEN || incident.status() != Incident.Status.OPEN
+                || incident.resolvedAt() != null || !keyOf(previous).equals(keyOf(incident)))
+            throw new IllegalArgumentException("Updates must preserve the open incident key; use resolve for resolution");
         incidents.put(incident.incidentId(), incident);
         var history = changes.get(incident.incidentId());
         history.add(entry(incident, history.size(), IncidentHistoryEntry.ChangeType.UPDATED));
@@ -45,6 +53,9 @@ public class InMemoryIncidentStore implements IncidentStore {
         var history = changes.get(id);
         history.add(entry(resolved, history.size(), IncidentHistoryEntry.ChangeType.RESOLVED));
         return resolved;
+    }
+    private static Incident.Key keyOf(Incident incident) {
+        return new Incident.Key(incident.incidentType(), incident.affectedService(), incident.downstreamService());
     }
     private static IncidentHistoryEntry entry(Incident incident, long revision,
             IncidentHistoryEntry.ChangeType changeType) {
