@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import uuid
+from copy import deepcopy
+from threading import Lock
 from datetime import datetime
 from typing import Protocol
 
@@ -21,15 +23,18 @@ class PredictionStoreProtocol(Protocol):
 class InMemoryPredictionStore:
     def __init__(self):
         self._items: dict[str, dict] = {}
+        self._lock = Lock()
 
     def save(self, record: dict) -> dict:
-        if record["prediction_id"] in self._items:
-            raise ValueError("Prediction ID already exists")
-        self._items[record["prediction_id"]] = record
+        with self._lock:
+            if record["prediction_id"] in self._items:
+                raise ValueError("Prediction ID already exists")
+            self._items[record["prediction_id"]] = deepcopy(record)
         return record
 
     def find(self, prediction_id: str) -> dict | None:
-        return self._items.get(prediction_id)
+        with self._lock:
+            return deepcopy(self._items.get(prediction_id))
 
 
 class PostgresPredictionStore:

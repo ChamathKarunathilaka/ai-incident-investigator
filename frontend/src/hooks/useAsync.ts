@@ -23,7 +23,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: ReadonlyArray<unknown>
     const id = ++requestId.current;
     setStatus('loading');
     setError(null);
-    load().then(
+    Promise.resolve().then(load).then(
       (result) => {
         if (id !== requestId.current) return; // a newer request superseded this one
         setData(result);
@@ -40,6 +40,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: ReadonlyArray<unknown>
 
   useEffect(() => {
     run();
+    return () => { ++requestId.current; };
   }, [run]);
 
   return { data, status, error, refresh: run };

@@ -6,6 +6,20 @@ afterEach(() => {
 });
 
 describe('getJson', () => {
+  it('classifies malformed successful responses as API errors', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200,
+      json: async () => { throw new SyntaxError('invalid'); } }) as unknown as Response));
+    await expect(getJson('/test')).rejects.toMatchObject({ name: 'ApiError', status: 200, message: '/test returned invalid JSON.' });
+  });
+  it('accepts an empty 204 response without parsing JSON', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 204 }) as Response));
+    await expect(getJson('/test')).resolves.toBeUndefined();
+  });
+  it('formats FastAPI validation details as readable messages', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 422,
+      json: async () => ({ detail: [{ msg: 'Field required' }, { msg: 'Invalid UUID' }] }) }) as Response));
+    await expect(getJson('/test')).rejects.toMatchObject({ status: 422, message: 'Field required; Invalid UUID' });
+  });
   it('returns parsed JSON on success', async () => {
     vi.stubGlobal(
       'fetch',
