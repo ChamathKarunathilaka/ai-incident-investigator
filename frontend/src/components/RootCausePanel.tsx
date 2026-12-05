@@ -20,6 +20,7 @@ export function RootCausePanel({ incidentId }: { incidentId: string }) {
 
   const ranked = [...data.ranked_candidates].sort((a, b) => b.probability - a.probability);
   const top = ranked[0];
+  if (!top) return <EmptyState message="No root-cause candidates are available for this incident." />;
 
   return (
     <div className="root-cause-panel">
