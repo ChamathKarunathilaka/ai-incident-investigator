@@ -10,6 +10,7 @@ environment - useful for tests that monkeypatch os.environ per-test.
 from __future__ import annotations
 
 import os
+import math
 from dataclasses import dataclass
 
 
@@ -33,11 +34,17 @@ class Settings:
     investigation_window_seconds: int
     http_timeout_seconds: float
 
+    def __post_init__(self):
+        for name in ('llm_timeout_seconds', 'http_timeout_seconds', 'investigation_window_seconds'):
+            value = getattr(self, name)
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f'{name} must be finite and positive')
+
 
 def get_settings() -> Settings:
     return Settings(
         llm_provider=os.getenv("LLM_PROVIDER", "openai"),
-        llm_api_key=os.getenv("LLM_API_KEY") or None,
+        llm_api_key=os.getenv("LLM_API_KEY", "").strip() or None,
         llm_model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
         llm_base_url=os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"),
         llm_timeout_seconds=float(os.getenv("LLM_TIMEOUT_SECONDS", "20")),
