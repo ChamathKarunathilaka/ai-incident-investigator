@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from threading import Lock
 from typing import Protocol
 
 import psycopg
@@ -21,13 +22,19 @@ class InvestigationStoreProtocol(Protocol):
 class InvestigationStore:
     def __init__(self):
         self._items: dict[str, InvestigationResult] = {}
+        self._lock = Lock()
 
     def save(self, result: InvestigationResult) -> InvestigationResult:
-        self._items[result.investigation_id] = result
+        with self._lock:
+            if result.investigation_id in self._items:
+                raise ValueError('Investigation ID already exists')
+            self._items[result.investigation_id] = result.model_copy(deep=True)
         return result
 
     def find(self, investigation_id: str) -> InvestigationResult | None:
-        return self._items.get(investigation_id)
+        with self._lock:
+            result = self._items.get(investigation_id)
+            return result.model_copy(deep=True) if result is not None else None
 
 
 class PostgresInvestigationStore:
