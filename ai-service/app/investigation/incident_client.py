@@ -9,6 +9,7 @@ layer section).
 from __future__ import annotations
 
 import httpx
+from urllib.parse import quote
 
 from app.investigation.schema import IncidentDTO
 
@@ -33,7 +34,7 @@ class IncidentClient:
         (the backend's /api/incidents/{id} response already includes it), so
         a separate get_incident_evidence call is only needed when just the
         evidence list is wanted on its own."""
-        url = f"{self._base_url}/api/incidents/{incident_id}"
+        url = f"{self._base_url}/api/incidents/{quote(incident_id, safe='')}"
         try:
             response = httpx.get(url, timeout=self._timeout)
         except httpx.HTTPError as error:
@@ -44,7 +45,10 @@ class IncidentClient:
             raise IncidentServiceUnavailableError(
                 f"Backend returned {response.status_code} for {url}: {response.text[:200]}"
             )
-        return IncidentDTO.model_validate(response.json())
+        try:
+            return IncidentDTO.model_validate(response.json())
+        except ValueError as error:
+            raise IncidentServiceUnavailableError("Backend returned malformed incident data") from error
 
     def get_incident_evidence(self, incident_id: str) -> list:
         """Tool: get_incident_evidence."""
