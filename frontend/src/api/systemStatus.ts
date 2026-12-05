@@ -3,22 +3,30 @@ import { AI_SERVICE_URL, BACKEND_URL, PROMETHEUS_URL } from './config';
 export type ServiceHealth = 'up' | 'down' | 'checking';
 
 async function checkJsonHealth(url: string): Promise<ServiceHealth> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) return 'down';
     const body = (await response.json()) as { status?: string };
     return body.status === 'UP' ? 'up' : 'down';
   } catch {
     return 'down';
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
 async function checkPlainTextHealth(url: string): Promise<ServiceHealth> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: controller.signal });
     return response.ok ? 'up' : 'down';
   } catch {
     return 'down';
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
