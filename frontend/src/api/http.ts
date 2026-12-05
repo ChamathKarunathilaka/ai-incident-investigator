@@ -43,7 +43,11 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) {
     return undefined as T;
   }
-  return (await response.json()) as T;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ApiError(`${url} returned invalid JSON.`, response.status);
+  }
 }
 
 export function getJson<T>(url: string): Promise<T> {
