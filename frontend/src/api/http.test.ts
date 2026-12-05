@@ -6,6 +6,11 @@ afterEach(() => {
 });
 
 describe('getJson', () => {
+  it('formats FastAPI validation details as readable messages', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 422,
+      json: async () => ({ detail: [{ msg: 'Field required' }, { msg: 'Invalid UUID' }] }) }) as Response));
+    await expect(getJson('/test')).rejects.toMatchObject({ status: 422, message: 'Field required; Invalid UUID' });
+  });
   it('returns parsed JSON on success', async () => {
     vi.stubGlobal(
       'fetch',

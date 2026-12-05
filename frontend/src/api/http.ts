@@ -26,8 +26,14 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let detail = '';
     try {
-      const body = (await response.json()) as { detail?: string };
-      detail = body.detail ?? '';
+      const body = (await response.json()) as { detail?: unknown };
+      if (typeof body.detail === 'string') detail = body.detail;
+      else if (Array.isArray(body.detail)) {
+        detail = body.detail.map((item: unknown) => {
+          if (item && typeof item === 'object' && 'msg' in item && typeof item.msg === 'string') return item.msg;
+          return '';
+        }).filter(Boolean).join('; ');
+      }
     } catch {
       // response body wasn't JSON - fall through with an empty detail
     }
